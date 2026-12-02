@@ -6,7 +6,7 @@ pytest.importorskip("lightgbm")
 
 from src.evaluation.panel import build_panel
 from src.evaluation.splits import Fold, forecast_grid
-from src.features.calendar import hour_calendar
+from src.features.calendar import hour_calendar, local_date
 from src.models.lightgbm_model import (Config, build_features, fit_period_fold, predict, subgrid, train,
                                        training_data, weather_features)
 from tests.conftest import hours_between
@@ -16,7 +16,8 @@ FOLD = Fold("prueba", pd.Timestamp("2011-01-01"), pd.Timestamp("2011-04-30"),
 STAMPS = hours_between(pd.Timestamp("2011-01-01"), pd.Timestamp("2011-06-15"))
 # Los paneles sintéticos no tienen CL: los tests fijan las opciones que prueban.
 SMALL = Config(num_boost_round=60, origin_stride=3, row_fraction=0.5, use_cl_history=False, weight_power=0.0,
-               use_season=True, use_temperature_history=False,
+               use_season=True, use_temperature_history=False, use_customer=False,
+               use_climate_sensitivity=False, early_stopping_days=None,
                params={"objective": "regression", "learning_rate": 0.1, "num_leaves": 15,
                        "min_data_in_leaf": 20, "verbosity": -1})
 
@@ -150,3 +151,44 @@ def test_cl_history_features(weather):
     for name in ("cl_lag_dia_1", "cl_media_7_dias"):
         values = X[0][..., config.features.index(name)] * scale[0][:, None]
         assert np.allclose(values[night], 2.0) and np.allclose(values[~night & grid.in_horizon], 0.0)
+
+
+def test_climate_sensitivity(weather):
+    """Un hogar que consume el doble los días de 28 °C o más tiene sens_calor cercana a 1; otro, cercana a 0."""
+    from src.models.lightgbm_model import climate_sensitivity
+
+    stamps = hours_between(pd.Timestamp("2011-01-01"), pd.Timestamp("2011-06-15"))
+    days = local_date(stamps)
+    day_temp = pd.Series(np.random.default_rng(3).uniform(5, 35, len(pd.unique(days))), index=pd.unique(days))
+    temperature = pd.Series(day_temp.reindex(days).to_numpy(), index=stamps)
+    climate = weather_features(temperature)
+    hot_day = np.asarray(climate["temp_max_dia"] >= 28)
+    frame = pd.concat([pd.DataFrame({"customer": 1, "timestamp_utc": stamps, "demand_kwh": 1.0 + hot_day}),
+                       pd.DataFrame({"customer": 2, "timestamp_utc": stamps, "demand_kwh": 1.0})])
+    panel = build_panel(frame, ["demand_kwh"])
+    sens = climate_sensitivity(panel, FOLD, climate)
+    assert sens["sens_calor"][0] == pytest.approx(1.0, abs=1e-6)
+    assert sens["sens_calor"][1] == pytest.approx(0.0, abs=1e-6)
+    assert np.allclose(sens["sens_frio"], 0.0)
+
+
+def test_split_origins_do_not_overlap():
+    from src.models.lightgbm_model import split_origins
+
+    grid = forecast_grid(fit_period_fold(FOLD))
+    train_idx, valid_idx = split_origins(grid, 20)
+    last_train_target = grid.target_utc[train_idx][grid.in_horizon[train_idx]].max()
+    first_valid_target = grid.target_utc[valid_idx][grid.in_horizon[valid_idx]].min()
+    assert last_train_target < first_valid_target
+    assert len(valid_idx) == 20
+
+
+def test_early_stopping(panel, weather):
+    import dataclasses
+
+    config = dataclasses.replace(SMALL, early_stopping_days=20, early_stopping_rounds=5, num_boost_round=400,
+                                 refit=False)
+    stopped = train(panel, FOLD, weather, config)
+    assert stopped.best_iteration < 400
+    refitted = train(panel, FOLD, weather, dataclasses.replace(config, refit=True))
+    assert refitted.current_iteration() == stopped.best_iteration

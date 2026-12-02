@@ -90,6 +90,7 @@ class Config:
     early_stopping_days: int | None = 42
     early_stopping_rounds: int = 50
     refit: bool = True
+    log_target: bool = False
     origin_stride: int = 2
     row_fraction: float = 0.25
     use_customer: bool = True
@@ -106,6 +107,8 @@ class Config:
     def __post_init__(self):
         if self.target not in TARGETS:
             raise ValueError(f"Objetivo desconocido: {self.target}. Opciones: {TARGETS}")
+        if self.log_target and self.target != "ratio":
+            raise ValueError("log_target solo se puede usar con target='ratio'")
         if self.weight_power < 0:
             raise ValueError("weight_power no puede ser negativo")
 
@@ -326,6 +329,8 @@ def training_data(panel, fold, weather, config, origins=None):
         chunk = subgrid(grid, origins)
         X, scale = build_features(panel, chunk, weather, config)
         y = gather(panel, "demand_kwh", chunk) / scale[:, :, None] - anchor(X, config)
+        if config.log_target:
+            y = np.log1p(y)
         keep = chunk.in_horizon[None] & np.isfinite(y)
         if "cl_estimated" in panel.values:
             keep &= ~gather(panel, "cl_estimated", chunk)
@@ -379,15 +384,40 @@ def predict(model, panel, grid, weather, config=None):
     for origins in chunks(len(grid.origins), config.origin_chunk):
         chunk = subgrid(grid, origins)
         X, scale = build_features(panel, chunk, weather, config)
-        values = model.predict(X.reshape(-1, X.shape[-1])).reshape(X.shape[:-1]) + anchor(X, config)
+        values = model.predict(X.reshape(-1, X.shape[-1])).reshape(X.shape[:-1])
+        if config.log_target:
+            values = np.expm1(values)
+        values = values + anchor(X, config)
         values = values * scale[:, :, None]
         values[:, ~chunk.in_horizon] = np.nan
         forecast[:, origins] = values
     return forecast
 
 
+def save_forecast(path, forecast, panel, grid):
+    """Guarda la matriz de pronósticos en kWh para usarla en la cadena (batería y horas de suministro).
+
+    El archivo .npz tiene:
+    - forecast: float32 (hogares, orígenes, MAX_STEPS), NaN fuera del horizonte. La columna j es el paso
+      h = j + 1, la hora que termina en origen + h horas.
+    - customers: número de hogar de cada fila.
+    - origins: marca UTC, sin zona, de cada origen t0.
+    - target_utc: marca UTC, sin zona, del final de cada hora pronosticada (orígenes, MAX_STEPS).
+    - day: día de horizonte k de cada hora, de 1 a 14, y 0 fuera del horizonte.
+    """
+    np.savez_compressed(path, forecast=forecast.astype("float32"), customers=panel.customers,
+                        origins=grid.origins.tz_convert(None).to_numpy(), target_utc=grid.target_utc,
+                        day=grid.day)
+
+
+def load_forecast(path):
+    """Lee un archivo de save_forecast como dict de arrays."""
+    with np.load(path) as data:
+        return {name: data[name] for name in data.files}
+
+
 def run(fold, allow_test=False, config=None, output_dir=RESULTS_DIR):
-    """Entrena, pronostica y evalúa en un pliegue, y guarda las tablas y el modelo en output_dir."""
+    """Entrena, pronostica y evalúa en un pliegue, y guarda en output_dir las tablas, el modelo y los pronósticos."""
     config = config or Config()
     context = prepare(fold, allow_test=allow_test)
     if config.use_cl_history:
@@ -399,6 +429,9 @@ def run(fold, allow_test=False, config=None, output_dir=RESULTS_DIR):
     tables = evaluate_forecast(context, forecast)
     save_tables(tables, output_dir, f"lightgbm_{fold.name}")
     model.save_model(str(Path(output_dir) / f"lightgbm_{fold.name}.txt"))
+    forecast_path = Path(output_dir) / f"lightgbm_{fold.name}_pronostico.npz"
+    save_forecast(forecast_path, forecast, context.panel, context.grid)
+    print(f"Guardado: {forecast_path}")
     return tables, model
 
 

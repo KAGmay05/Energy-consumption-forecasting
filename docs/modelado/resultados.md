@@ -20,7 +20,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 |---|---|---|---|
 | Referencias horarias | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/baselines.ipynb) |
 | Referencias de semanas y meses | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/baselines.ipynb), sección 4 |
-| LightGBM | Hecha, primera versión | Pendiente | [lightgbm_model.py](../../src/models/lightgbm_model.py) |
+| LightGBM | Hecha, primera versión | Pendiente | [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb) |
 | LSTM | Pendiente | Pendiente | |
 | TFT | Pendiente | Pendiente | |
 | Chronos-2 | Pendiente | Pendiente | |
@@ -109,7 +109,7 @@ Con los 14 días juntos. Los segmentos se definen en [decisiones.md](decisiones.
 
 ### 1.5 LightGBM
 
-Modelo global para los 300 hogares, con el paso *h* como variable y el consumo dividido por la media del hogar en los 28 días anteriores al origen ([lightgbm_model.py](../../src/models/lightgbm_model.py)). Se ejecuta con `python -m src.models.lightgbm_model`. Las decisiones que fija están en [decisiones.md](decisiones.md), sección 9 (preguntas 3, 4, 5, 10 y 11).
+Modelo global para los 300 hogares, con el paso *h* como variable y el consumo dividido por la media del hogar en los 28 días anteriores al origen ([lightgbm_model.py](../../src/models/lightgbm_model.py)). Se ejecuta con `python -m src.models.lightgbm_model`, que guarda también la matriz de pronósticos para la simulación de la batería (`data/results/lightgbm_validacion_pronostico.npz`). El análisis está en [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb). Las decisiones que fija están en [decisiones.md](decisiones.md), sección 9 (preguntas 3, 4, 5, 10 y 11).
 
 **Frente al umbral, día a día.** Gana en MASE y en error de la energía diaria los 14 días, con un sesgo de ±0,3 %.
 
@@ -137,13 +137,21 @@ Se descartaron:
 
 - **Aprender la corrección sobre la media de 7 días (ancla):** mejoras de milésimas.
 - **Más hojas (127, o 255 con un mínimo de 1.000 filas por hoja):** el MASE apenas cambia (±0,004).
+- **Otras pérdidas.** Con L1 o con el objetivo transformado con `log1p`, el modelo predice algo cercano a la mediana: el MASE baja mucho (0,72 y 0,75 el día 1), pero subestima el consumo un 17 % y un 9 %, como la mediana de 7 días. Tweedie (potencia 1,5) tiene un MASE algo menor (0,847 el día 14) y es mejor con calor (0,86, sesgo −0,4 %), pero subestima un 1 % en todo el horizonte. Las tres dan más autonomía de la real, así que se mantiene L2.
+
+| Pérdida | MASE día 1 | MASE día 14 | Sesgo día 1 | Sesgo día 14 | MASE con calor |
+|---|---|---|---|---|---|
+| **L2** | **0,781** | **0,855** | **+0,1 %** | **0,0 %** | **0,88** |
+| Tweedie | 0,780 | 0,847 | −1,3 % | −1,0 % | 0,86 |
+| L1 | 0,721 | 0,784 | −16,7 % | −17,4 % | 0,77 |
+| L2 con `log1p` | 0,754 | 0,813 | −8,7 % | −9,7 % | 0,80 |
 - **Deriva del nivel o reversión a la media distinta entre años, como causas del sesgo:** el consumo frente a la media de 7 días es plano en los dos años y la reversión es parecida.
 
 **Pendiente.**
 
 - **Días de calor.** MASE de 0,88 frente a 0,82 de la media de 7 días. A cambio, el sesgo es de +2,5 % frente a −14,9 %: la media de 7 días no sabe que viene el calor y subestima el consumo, que es el error que da más autonomía de la real.
 - **Festivos y otoño.** Sesgo de −3,3 % y −4,0 %, parecido al de la media de 7 días (−6,8 % y −2,7 %).
-- **Variantes de la pérdida.** Tweedie, L1 y `log1p` no se han probado.
+- **Tweedie con calor.** Es la única pérdida que acerca los días de calor a la media de 7 días. Si se consigue quitar su sesgo negativo, por ejemplo con otro peso, sería la siguiente variante que probar.
 
 ## 2. Semanas y meses
 

@@ -134,6 +134,8 @@ def test_invalid_config():
         Config(target="otro")
     with pytest.raises(ValueError):
         Config(weight_power=-1)
+    with pytest.raises(ValueError):
+        Config(target="ancla", log_target=True)
 
 
 def test_cl_history_features(weather):
@@ -192,3 +194,31 @@ def test_early_stopping(panel, weather):
     assert stopped.best_iteration < 400
     refitted = train(panel, FOLD, weather, dataclasses.replace(config, refit=True))
     assert refitted.current_iteration() == stopped.best_iteration
+
+
+def test_log_target(panel, weather):
+    """Con log_target el pronóstico sigue en kWh: positivo y del orden del consumo."""
+    import dataclasses
+
+    config = dataclasses.replace(SMALL, log_target=True)
+    model = train(panel, FOLD, weather, config)
+    grid = forecast_grid(FOLD)
+    forecast = predict(model, panel, grid, weather, config)[:, grid.in_horizon]
+    actual = panel["demand_kwh"][:, panel.positions(grid.target_utc[grid.in_horizon])]
+    assert (forecast > 0).all()
+    assert forecast.mean() == pytest.approx(actual.mean(), rel=0.15)
+
+
+def test_save_and_load_forecast(panel, tmp_path):
+    from src.models.lightgbm_model import load_forecast, save_forecast
+
+    grid = subgrid(forecast_grid(FOLD), np.arange(3))
+    forecast = np.random.default_rng(0).random((2, 3, grid.in_horizon.shape[1]))
+    forecast[:, ~grid.in_horizon] = np.nan
+    save_forecast(tmp_path / "f.npz", forecast, panel, grid)
+    data = load_forecast(tmp_path / "f.npz")
+    assert np.allclose(data["forecast"], forecast, equal_nan=True)
+    assert np.array_equal(data["customers"], panel.customers)
+    assert np.array_equal(data["target_utc"], grid.target_utc)
+    assert np.array_equal(data["day"], grid.day)
+    assert (data["origins"] == grid.origins.tz_convert(None).to_numpy()).all()

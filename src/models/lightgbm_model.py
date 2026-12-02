@@ -1,0 +1,273 @@
+"""LightGBM global para el consumo horario a 14 días (docs/modelado/decisiones.md, secciones 1 a 3 y 9).
+
+Esqueleto de la primera versión. Lo que está aquí sigue las propuestas de la tabla de la sección 9;
+lo marcado como POR DECIDIR se fija con el pliegue de validación.
+
+Planteamiento
+- Un único modelo para los 300 hogares (pregunta 5) que recibe el paso h como variable: una fila
+  por hogar, origen y paso.
+- El objetivo es demand_kwh dividido por la media del hogar en los 28 días anteriores al origen, la
+  escala. Los retardos se dividen por la misma escala. El pronóstico se multiplica de vuelta.
+- Solo se usa el consumo de las horas que terminan en el origen t0 o antes. Los retardos son, por eso,
+  relativos al origen: la misma hora de cada uno de los 7 días anteriores, la misma hora de la última
+  semana y medias recientes. Valen para todos los pasos, sin excluir nada por h.
+- El clima de la hora pronosticada sale de ERA5 (pronóstico perfecto, G9): temperatura de la hora,
+  media y máxima del día local, y grados por debajo de 17 °C y por encima de 23 °C (pregunta 10).
+- El calendario de la hora pronosticada sale de src/features/calendar.py: hora local, hora estándar
+  (pregunta 4), día de la semana, festivo, Navidad y estación. La marca de casa vacía nunca entra.
+
+Entrenamiento
+- Se entrena con orígenes del periodo de ajuste del pliegue cuyo horizonte entero cae dentro de ese
+  periodo, así que ninguna hora evaluada se ve al entrenar.
+- Para limitar el tamaño se toma uno de cada `origin_stride` orígenes y una fracción `row_fraction`
+  de las filas.
+
+Pérdida: L2 de partida (pregunta 3). Tweedie y L1 se prueban cambiando `params["objective"]`. La
+versión cuantílica (segunda tarea) usará objective="quantile" con un modelo por cuantil.
+
+Ejecutar como módulo para entrenar y evaluar en el pliegue de validación:
+
+    python -m src.models.lightgbm_model
+"""
+import argparse
+import dataclasses
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from src.evaluation.runner import RESULTS_DIR, evaluate_forecast, prepare, save_tables
+from src.evaluation.segments import WEATHER_PATH
+from src.evaluation.splits import FOLDS, HISTORY_DAYS, MAX_STEPS, Fold, forecast_grid, gather
+from src.features.calendar import hour_calendar, local_date
+from src.models.baselines import recent_hours, repeat_over_horizon
+
+COLD_C = 17.0
+HOT_C = 23.0
+LAG_DAYS = 7
+
+CALENDAR_FEATURES = ["paso", "dia_horizonte", "hora_local", "hora_estandar", "dia_semana", "festivo",
+                     "navidad", "estacion"]
+WEATHER_FEATURES = ["temp", "temp_media_dia", "temp_max_dia", "grados_frio", "grados_calor"]
+HISTORY_FEATURES = [*(f"lag_dia_{d}" for d in range(1, LAG_DAYS + 1)), "media_7_dias", "lag_semana",
+                    "media_24h", "media_168h"]
+
+
+@dataclass
+class Config:
+    """Configuración del modelo. Los valores son la propuesta inicial, POR DECIDIR con validación."""
+    params: dict = field(default_factory=lambda: {
+        "objective": "regression",
+        "learning_rate": 0.05,
+        "num_leaves": 63,
+        "min_data_in_leaf": 200,
+        "feature_fraction": 0.9,
+        "bagging_fraction": 0.8,
+        "bagging_freq": 1,
+        "verbosity": -1,
+    })
+    num_boost_round: int = 500
+    origin_stride: int = 2
+    row_fraction: float = 0.25
+    use_customer: bool = False
+    origin_chunk: int = 20
+    seed: int = 0
+
+    @property
+    def features(self):
+        extra = ["hogar"] if self.use_customer else []
+        return [*CALENDAR_FEATURES, *WEATHER_FEATURES, *HISTORY_FEATURES, *extra]
+
+
+# ── Clima ─────────────────────────────────────────────────────────────
+
+
+def weather_features(temperature):
+    """Variables de clima de cada hora a partir de la temperatura horaria de ERA5.
+
+    temperature es una Series indexada por la marca UTC, con zona, del final de cada hora. El
+    resultado está indexado por la misma marca en UTC sin zona, como ForecastGrid.target_utc.
+    """
+    days = np.asarray(local_date(temperature.index))
+    by_day = temperature.groupby(days)
+    frame = pd.DataFrame({
+        "temp": temperature.to_numpy(),
+        "temp_media_dia": by_day.transform("mean").to_numpy(),
+        "temp_max_dia": by_day.transform("max").to_numpy(),
+    }, index=pd.DatetimeIndex(temperature.index).tz_convert(None))
+    frame["grados_frio"] = (COLD_C - frame["temp"]).clip(lower=0)
+    frame["grados_calor"] = (frame["temp"] - HOT_C).clip(lower=0)
+    return frame[WEATHER_FEATURES]
+
+
+def load_weather_features(path=WEATHER_PATH):
+    """Lee ERA5 procesado y devuelve weather_features."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"No se encontró {path}. Ejecutar antes: python -m src.preprocessing.weather")
+    return weather_features(pd.read_parquet(path, columns=["temperature_2m"])["temperature_2m"])
+
+
+# ── Variables ─────────────────────────────────────────────────────────
+
+
+def subgrid(grid, origins):
+    """El ForecastGrid restringido a algunos orígenes (índices o máscara)."""
+    return dataclasses.replace(
+        grid, origins=grid.origins[origins], target_utc=grid.target_utc[origins],
+        fecha_local=grid.fecha_local[origins], hora_local=grid.hora_local[origins], day=grid.day[origins],
+        in_horizon=grid.in_horizon[origins])
+
+
+def target_features(grid, weather):
+    """Calendario y clima de cada hora pronosticada: dict nombre -> (orígenes, MAX_STEPS), NaN fuera del horizonte."""
+    targets = pd.DatetimeIndex(grid.target_utc[grid.in_horizon]).tz_localize("UTC")
+    hours = hour_calendar(targets)
+    climate = weather.reindex(targets.tz_convert(None))
+    if climate.isna().any().any():
+        raise ValueError("Falta el clima de alguna hora pronosticada")
+
+    columns = {
+        "paso": np.broadcast_to(grid.steps, grid.in_horizon.shape),
+        "dia_horizonte": grid.day,
+        "hora_local": hours["hora_local"].to_numpy(),
+        "hora_estandar": hours["hora_estandar"].to_numpy(),
+        "dia_semana": hours["dia_semana"].to_numpy(),
+        "festivo": hours["festivo"].to_numpy(),
+        "navidad": hours["navidad"].to_numpy(),
+        "estacion": hours["estacion"].cat.codes.to_numpy(),
+        **{name: climate[name].to_numpy() for name in WEATHER_FEATURES},
+    }
+    result = {}
+    for name, values in columns.items():
+        matrix = np.full(grid.in_horizon.shape, np.nan, dtype="float32")
+        if values.shape == grid.in_horizon.shape:
+            matrix[grid.in_horizon] = values[grid.in_horizon]
+        else:
+            matrix[grid.in_horizon] = values
+        result[name] = matrix
+    return result
+
+
+def history_features(panel, grid):
+    """Retardos relativos al origen, divididos por la escala.
+
+    Devuelve (dict nombre -> (hogares, orígenes, MAX_STEPS), escala (hogares, orígenes)). La escala es
+    la media del hogar en los 28 días anteriores al origen; es NaN si falta alguna de esas horas.
+    """
+    recent = recent_hours(panel, grid, 24 * HISTORY_DAYS)
+    scale = recent.mean(axis=2)
+    scale = np.where(scale > 0, scale, np.nan)
+
+    week = recent[:, :, -24 * LAG_DAYS:]
+    days = week.reshape(week.shape[0], week.shape[1], LAG_DAYS, 24)
+    result = {f"lag_dia_{d}": repeat_over_horizon(days[:, :, LAG_DAYS - d, :], grid, 24)
+              for d in range(1, LAG_DAYS + 1)}
+    result["media_7_dias"] = repeat_over_horizon(days.mean(axis=2), grid, 24)
+    result["lag_semana"] = repeat_over_horizon(week, grid, 24 * LAG_DAYS)
+    levels = {"media_24h": recent[:, :, -24:].mean(axis=2), "media_168h": week.mean(axis=2)}
+    for name, level in levels.items():
+        result[name] = np.broadcast_to(level[:, :, None], result["media_7_dias"].shape)
+    return {name: (values / scale[:, :, None]).astype("float32") for name, values in result.items()}, scale
+
+
+def build_features(panel, grid, weather, config):
+    """Matriz de variables (hogares, orígenes, MAX_STEPS, variables) y la escala (hogares, orígenes)."""
+    history, scale = history_features(panel, grid)
+    target = target_features(grid, weather)
+    shape = (len(panel.customers), *grid.in_horizon.shape)
+    if config.use_customer:
+        target["hogar"] = np.arange(len(panel.customers), dtype="float32")[:, None, None]
+    columns = {**history, **target}
+    X = np.empty((*shape, len(config.features)), dtype="float32")
+    for i, name in enumerate(config.features):
+        X[..., i] = np.broadcast_to(columns[name], shape)
+    return X, scale
+
+
+# ── Entrenamiento y pronóstico ────────────────────────────────────────
+
+
+def fit_period_fold(fold):
+    """Pseudo-pliegue cuyos orígenes son los del periodo de ajuste con 28 días de historia y el horizonte dentro."""
+    first = fold.fit_first_day + pd.Timedelta(days=HISTORY_DAYS + 1)
+    return Fold(f"{fold.name}_ajuste", fold.fit_first_day, fold.fit_last_day, first, fold.fit_last_day)
+
+
+def chunks(n, size):
+    for start in range(0, n, size):
+        yield np.arange(start, min(start + size, n))
+
+
+def training_data(panel, fold, weather, config):
+    """Filas de entrenamiento (X, y) con el objetivo normalizado, solo del periodo de ajuste."""
+    rng = np.random.default_rng(config.seed)
+    grid = forecast_grid(fit_period_fold(fold))
+    grid = subgrid(grid, np.arange(0, len(grid.origins), config.origin_stride))
+    parts_X, parts_y = [], []
+    for origins in chunks(len(grid.origins), config.origin_chunk):
+        chunk = subgrid(grid, origins)
+        X, scale = build_features(panel, chunk, weather, config)
+        y = gather(panel, "demand_kwh", chunk) / scale[:, :, None]
+        keep = chunk.in_horizon[None] & np.isfinite(y)
+        if "cl_estimated" in panel.values:
+            keep &= ~gather(panel, "cl_estimated", chunk)
+        keep &= rng.random(keep.shape) < config.row_fraction
+        parts_X.append(X[keep])
+        parts_y.append(y[keep].astype("float32"))
+    return np.concatenate(parts_X), np.concatenate(parts_y)
+
+
+def train(panel, fold, weather, config=None):
+    """Entrena el modelo con el periodo de ajuste del pliegue."""
+    import lightgbm as lgb
+
+    config = config or Config()
+    X, y = training_data(panel, fold, weather, config)
+    categorical = ["hogar"] if config.use_customer else []
+    dataset = lgb.Dataset(X, y, feature_name=config.features, categorical_feature=categorical)
+    params = {**config.params, "seed": config.seed}
+    return lgb.train(params, dataset, num_boost_round=config.num_boost_round)
+
+
+def predict(model, panel, grid, weather, config=None):
+    """Pronóstico en kWh (hogares, orígenes, MAX_STEPS), con NaN fuera del horizonte."""
+    config = config or Config()
+    forecast = np.full((len(panel.customers), len(grid.origins), MAX_STEPS), np.nan)
+    for origins in chunks(len(grid.origins), config.origin_chunk):
+        chunk = subgrid(grid, origins)
+        X, scale = build_features(panel, chunk, weather, config)
+        values = model.predict(X.reshape(-1, X.shape[-1])).reshape(X.shape[:-1])
+        values = values * scale[:, :, None]
+        values[:, ~chunk.in_horizon] = np.nan
+        forecast[:, origins] = values
+    return forecast
+
+
+def run(fold, allow_test=False, config=None, output_dir=RESULTS_DIR):
+    """Entrena, pronostica y evalúa en un pliegue, y guarda las tablas y el modelo en output_dir."""
+    config = config or Config()
+    context = prepare(fold, allow_test=allow_test)
+    weather = load_weather_features()
+    model = train(context.panel, fold, weather, config)
+    print("Entrenado")
+    forecast = predict(model, context.panel, context.grid, weather, config)
+    tables = evaluate_forecast(context, forecast)
+    save_tables(tables, output_dir, f"lightgbm_{fold.name}")
+    model.save_model(str(Path(output_dir) / f"lightgbm_{fold.name}.txt"))
+    return tables, model
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Entrena y evalúa LightGBM")
+    parser.add_argument("--fold", choices=list(FOLDS), default="validacion")
+    parser.add_argument("--confirmo-test", action="store_true",
+                        help="Necesario para evaluar en test, que se usa una sola vez (decisiones.md, sección 2)")
+    args = parser.parse_args()
+
+    tables, _ = run(FOLDS[args.fold], allow_test=args.confirmo_test)
+    by_day = tables["por_dia"]
+    pd.set_option("display.width", 200)
+    print("\nPor día de horizonte (mediana de los hogares):")
+    print(by_day[["mase_mediana", "sesgo_total"]].round(3).to_string())

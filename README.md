@@ -39,6 +39,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Datos | [final_dataset.ipynb](notebooks/final_dataset.ipynb) | Descripción del conjunto final: filas, columnas, marcas de calidad y notas de uso |
 | Modelado | [forecasting_eda.ipynb](notebooks/forecasting_eda.ipynb) | Análisis exploratorio para el pronóstico de la demanda (solo 2010-2011 y 2011-2012; 2012-2013 se reserva para el test): calendario, distribución del consumo, diferencias entre hogares, estacionalidades, dependencia temporal y relación con el clima. Sus preguntas abiertas se responden en [decisiones.md](docs/modelado/decisiones.md), sección 9 |
 | Modelado | [baselines.ipynb](notebooks/baselines.ipynb) | Modelos de referencia y umbral de medición |
+| Modelado | [modelo_lightgbm.ipynb](notebooks/modelo_lightgbm.ipynb) | LightGBM frente al umbral: error por paso y por día, sesgo, segmentos e importancia de las variables con SHAP |
 
 ### Las carpetas
 
@@ -141,6 +142,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/evaluation/runner.py` | Prepara la evaluación de un pliegue y guarda las tablas |
 | `src/models/baselines.py` | Los cinco modelos de referencia horarios |
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |
+| `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
 
 Las referencias se evalúan en el pliegue de validación con:
 
@@ -149,6 +151,14 @@ python -m src.models.baselines
 ```
 
 Tarda unos minutos y guarda las tablas en `data/results/referencias_validacion_*.parquet`. El cuaderno [baselines.ipynb](notebooks/baselines.ipynb) las lee y fija el **umbral de medición**: el error que tiene que mejorar cada modelo, por día de horizonte hasta 14 días y, para semanas y meses, según la antelación. Las cifras están en [resultados.md](docs/modelado/resultados.md). El test se usa una sola vez por modelo, así que solo se evalúa si se pide de forma explícita: `--fold test --confirmo-test`.
+
+LightGBM se entrena y se evalúa igual:
+
+```
+python -m src.models.lightgbm_model
+```
+
+Tarda unos 6 minutos. Guarda las tablas en `data/results/lightgbm_validacion_*.parquet`, el modelo en `lightgbm_validacion.txt` y la matriz de pronósticos en kWh, para la simulación de la batería, en `lightgbm_validacion_pronostico.npz` (se lee con `load_forecast` de `src/models/lightgbm_model.py`).
 
 Cualquier otro modelo se evalúa entregando sus pronósticos como una matriz `y_pred` de forma (hogares, orígenes, 337), alineada con el `ForecastGrid` del pliegue:
 

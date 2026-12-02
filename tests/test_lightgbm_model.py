@@ -14,7 +14,9 @@ from tests.conftest import hours_between
 FOLD = Fold("prueba", pd.Timestamp("2011-01-01"), pd.Timestamp("2011-04-30"),
             pd.Timestamp("2011-05-01"), pd.Timestamp("2011-06-15"))
 STAMPS = hours_between(pd.Timestamp("2011-01-01"), pd.Timestamp("2011-06-15"))
-SMALL = Config(num_boost_round=60, origin_stride=3, row_fraction=0.5,
+# Los paneles sintéticos no tienen CL: los tests fijan las opciones que prueban.
+SMALL = Config(num_boost_round=60, origin_stride=3, row_fraction=0.5, use_cl_history=False, weight_power=0.0,
+               use_season=True, use_temperature_history=False,
                params={"objective": "regression", "learning_rate": 0.1, "num_leaves": 15,
                        "min_data_in_leaf": 20, "verbosity": -1})
 
@@ -71,9 +73,26 @@ def test_features_are_normalized(panel, weather):
 def test_training_stays_in_fit_period(panel, weather):
     grid = forecast_grid(fit_period_fold(FOLD))
     assert grid.target_utc[grid.in_horizon].max() <= np.datetime64("2011-05-01T00:00")
-    X, y = training_data(panel, FOLD, weather, SMALL)
+    X, y, w = training_data(panel, FOLD, weather, SMALL)
     assert X.shape == (len(y), len(SMALL.features))
-    assert np.isfinite(y).all()
+    assert np.isfinite(y).all() and (w == 1).all()
+
+
+@pytest.mark.parametrize("by_customer", [False, True])
+def test_training_weights(panel, weather, by_customer):
+    """Los pesos son positivos, de media 1, y con potencia 2 y sin relativizar el hogar 2, que consume
+    4 veces más, pesa unas 16 veces más."""
+    import dataclasses
+
+    config = dataclasses.replace(SMALL, weight_power=2.0, weight_by_customer=by_customer)
+    X, y, w = training_data(panel, FOLD, weather, config)
+    assert len(w) == len(y) and (w > 0).all() and w.mean() == pytest.approx(1, rel=1e-4)
+    big = w > np.median(w)
+    ratio = w[big].mean() / w[~big].mean()
+    if by_customer:
+        assert ratio < 2
+    else:
+        assert ratio > 8
 
 
 def test_train_and_predict(panel, weather):
@@ -88,3 +107,46 @@ def test_train_and_predict(panel, weather):
     actual = panel["demand_kwh"][:, panel.positions(grid.target_utc[grid.in_horizon])]
     error = forecast[:, grid.in_horizon] - actual
     assert np.mean(error ** 2) < 0.3 * np.var(actual)
+
+
+def test_anchor_target_without_season(panel, weather):
+    """Con objetivo ancla y sin estación, entrena y predice; con cero árboles devuelve la media de 7 días."""
+    import dataclasses
+
+    from src.models.baselines import recent_days
+
+    config = dataclasses.replace(SMALL, target="ancla", use_season=False, use_temperature_history=True,
+                                 num_boost_round=1, params={**SMALL.params, "learning_rate": 1e-9})
+    assert "estacion" not in config.features and "dif_temp" in config.features
+    model = train(panel, FOLD, weather, config)
+    grid = forecast_grid(FOLD)
+    forecast = predict(model, panel, grid, weather, config)
+    # Con una tasa de aprendizaje casi nula el modelo solo aporta la media del objetivo de entrenamiento.
+    offset = forecast[:, grid.in_horizon] - recent_days(panel, grid)[:, grid.in_horizon]
+    _, scale = build_features(panel, grid, weather, config)
+    ratio = offset / np.repeat(scale, grid.in_horizon.sum(axis=1), axis=1)
+    assert np.allclose(ratio, ratio.flat[0], atol=1e-4)
+
+
+def test_invalid_config():
+    with pytest.raises(ValueError):
+        Config(target="otro")
+    with pytest.raises(ValueError):
+        Config(weight_power=-1)
+
+
+def test_cl_history_features(weather):
+    """Con use_cl_history, las variables del CL copian el CL de la misma hora del último día."""
+    import dataclasses
+
+    hours = hour_calendar(STAMPS)
+    cl = np.where(hours["hora_local"].to_numpy() < 3, 2.0, 0.0)
+    frame = pd.DataFrame({"customer": 1, "timestamp_utc": STAMPS, "demand_kwh": 1.0 + cl, "cl_kwh": cl})
+    panel = build_panel(frame, ["demand_kwh", "cl_kwh"])
+    config = dataclasses.replace(SMALL, use_cl_history=True)
+    grid = subgrid(forecast_grid(FOLD), np.arange(2))
+    X, scale = build_features(panel, grid, weather, config)
+    night = (grid.hora_local < 3) & grid.in_horizon
+    for name in ("cl_lag_dia_1", "cl_media_7_dias"):
+        values = X[0][..., config.features.index(name)] * scale[0][:, None]
+        assert np.allclose(values[night], 2.0) and np.allclose(values[~night & grid.in_horizon], 0.0)

@@ -1,0 +1,90 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("lightgbm")
+
+from src.evaluation.panel import build_panel
+from src.evaluation.splits import Fold, forecast_grid
+from src.features.calendar import hour_calendar
+from src.models.lightgbm_model import (Config, build_features, fit_period_fold, predict, subgrid, train,
+                                       training_data, weather_features)
+from tests.conftest import hours_between
+
+FOLD = Fold("prueba", pd.Timestamp("2011-01-01"), pd.Timestamp("2011-04-30"),
+            pd.Timestamp("2011-05-01"), pd.Timestamp("2011-06-15"))
+STAMPS = hours_between(pd.Timestamp("2011-01-01"), pd.Timestamp("2011-06-15"))
+SMALL = Config(num_boost_round=60, origin_stride=3, row_fraction=0.5,
+               params={"objective": "regression", "learning_rate": 0.1, "num_leaves": 15,
+                       "min_data_in_leaf": 20, "verbosity": -1})
+
+
+@pytest.fixture(scope="module")
+def weather():
+    hours = hour_calendar(STAMPS)
+    temperature = 20 + 6 * np.sin(2 * np.pi * hours["hora_local"].to_numpy() / 24)
+    return weather_features(pd.Series(temperature, index=STAMPS))
+
+
+@pytest.fixture(scope="module")
+def panel():
+    """Consumo con perfil diario y fin de semana, distinto nivel por hogar y algo de ruido."""
+    hours = hour_calendar(STAMPS)
+    profile = 1 + np.sin(2 * np.pi * hours["hora_local"].to_numpy() / 24) ** 2 + 0.5 * (hours["dia_semana"] >= 5)
+    rng = np.random.default_rng(1)
+    frames = [pd.DataFrame({"customer": c, "timestamp_utc": STAMPS,
+                            "demand_kwh": level * profile * rng.gamma(20, 1 / 20, len(STAMPS))})
+              for c, level in ((1, 0.5), (2, 2.0))]
+    return build_panel(pd.concat(frames, ignore_index=True), ["demand_kwh"])
+
+
+def test_weather_features(weather):
+    assert (weather["grados_frio"] >= 0).all() and (weather["grados_calor"] >= 0).all()
+    assert np.allclose(weather["grados_calor"] - weather["grados_frio"],
+                       np.clip(weather["temp"] - 23, 0, None) - np.clip(17 - weather["temp"], 0, None))
+    assert (weather["temp_max_dia"] >= weather["temp"]).all()
+
+
+def test_features_do_not_read_after_origin(panel, weather):
+    """Cambiar el consumo después del origen no cambia ninguna variable."""
+    grid = subgrid(forecast_grid(FOLD), np.array([5]))
+    X, scale = build_features(panel, grid, weather, SMALL)
+
+    origin = panel.positions(grid.origins)[0]
+    altered = {**panel.values, "demand_kwh": panel["demand_kwh"].copy()}
+    altered["demand_kwh"][:, origin + 1:] *= 10
+    X2, scale2 = build_features(type(panel)(panel.customers, panel.timestamps, panel.present, altered),
+                                grid, weather, SMALL)
+    assert np.array_equal(X, X2, equal_nan=True)
+    assert np.array_equal(scale, scale2)
+
+
+def test_features_are_normalized(panel, weather):
+    """Los dos hogares tienen el mismo perfil con distinto nivel: tras dividir por la escala, sus retardos se parecen."""
+    grid = subgrid(forecast_grid(FOLD), np.arange(3))
+    X, scale = build_features(panel, grid, weather, SMALL)
+    assert scale[1].mean() / scale[0].mean() == pytest.approx(4, rel=0.05)
+    media = X[..., SMALL.features.index("media_7_dias")][:, grid.in_horizon]
+    assert np.nanmean(media[0]) == pytest.approx(np.nanmean(media[1]), rel=0.05)
+
+
+def test_training_stays_in_fit_period(panel, weather):
+    grid = forecast_grid(fit_period_fold(FOLD))
+    assert grid.target_utc[grid.in_horizon].max() <= np.datetime64("2011-05-01T00:00")
+    X, y = training_data(panel, FOLD, weather, SMALL)
+    assert X.shape == (len(y), len(SMALL.features))
+    assert np.isfinite(y).all()
+
+
+def test_train_and_predict(panel, weather):
+    model = train(panel, FOLD, weather, SMALL)
+    grid = forecast_grid(FOLD)
+    forecast = predict(model, panel, grid, weather, SMALL)
+    assert forecast.shape == (2, len(grid.origins), grid.in_horizon.shape[1])
+    assert np.isnan(forecast[:, ~grid.in_horizon]).all()
+    assert np.isfinite(forecast[:, grid.in_horizon]).all()
+
+    # El perfil es aprendible: el pronóstico explica la mayor parte de la varianza.
+    actual = panel["demand_kwh"][:, panel.positions(grid.target_utc[grid.in_horizon])]
+    error = forecast[:, grid.in_horizon] - actual
+    assert np.mean(error ** 2) < 0.3 * np.var(actual)

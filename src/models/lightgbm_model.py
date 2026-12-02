@@ -1,7 +1,7 @@
 """LightGBM global para el consumo horario a 14 días (docs/modelado/decisiones.md, secciones 1 a 3 y 9).
 
-Esqueleto de la primera versión. Lo que está aquí sigue las propuestas de la tabla de la sección 9;
-lo marcado como POR DECIDIR se fija con el pliegue de validación.
+Config() es la primera versión, elegida con el pliegue de validación. Las cifras y los experimentos
+están en docs/modelado/resultados.md, sección 1.5.
 
 Planteamiento
 - Un único modelo para los 300 hogares (pregunta 5) que recibe el paso h como variable: una fila
@@ -10,32 +10,32 @@ Planteamiento
   escala. Los retardos se dividen por la misma escala. El pronóstico se multiplica de vuelta.
 - Solo se usa el consumo de las horas que terminan en el origen t0 o antes. Los retardos son, por eso,
   relativos al origen: la misma hora de cada uno de los 7 días anteriores, la misma hora de la última
-  semana y medias recientes. Valen para todos los pasos, sin excluir nada por h.
+  semana, medias recientes y el CL de la misma hora (pregunta 4). Valen para todos los pasos.
 - El clima de la hora pronosticada sale de ERA5 (pronóstico perfecto, G9): temperatura de la hora,
-  media y máxima del día local, y grados por debajo de 17 °C y por encima de 23 °C (pregunta 10).
-- El calendario de la hora pronosticada sale de src/features/calendar.py: hora local, hora estándar
-  (pregunta 4), día de la semana, festivo, Navidad y estación. La marca de casa vacía nunca entra.
+  media y máxima del día local, y grados por debajo de 17 °C y por encima de 23 °C. En lugar de la
+  estación, la temperatura media de las 168 horas anteriores al origen y su diferencia con la media
+  del día pronosticado (pregunta 10).
+- El calendario de la hora pronosticada sale de src/features/calendar.py: hora local, hora estándar,
+  día de la semana, festivo y Navidad. La marca de casa vacía nunca entra.
+- Del hogar, su identificador como variable categórica y su respuesta al calor y al frío en el
+  periodo de ajuste (climate_sensitivity). El identificador solo sirve para los hogares con los que se
+  entrenó: para uno nuevo, use_customer=False, que pierde poco (resultados.md, sección 1.5).
 
 Entrenamiento
 - Se entrena con orígenes del periodo de ajuste del pliegue cuyo horizonte entero cae dentro de ese
   periodo, así que ninguna hora evaluada se ve al entrenar.
 - Para limitar el tamaño se toma uno de cada `origin_stride` orígenes y una fracción `row_fraction`
   de las filas.
+- Pérdida L2, con cada fila ponderada por su escala relativa a la del hogar (pregunta 3). Sin pesos,
+  las filas con escala muy baja (vuelta de una casa vacía) tienen cocientes enormes que dominan la
+  pérdida y sesgan el pronóstico hacia arriba.
+- El número de árboles se elige con parada temprana sobre los orígenes de los últimos
+  `early_stopping_days` días, y después se reentrena con todo el periodo (refit). Sin reentrenar, el
+  modelo pierde la transición de estación que precede al año evaluado y subestima en invierno.
 
-Variantes (Config):
-- target="ancla": el modelo aprende la corrección sobre la media de 7 días normalizada, en vez del
-  consumo normalizado entero. Sin información, devuelve la referencia.
-- use_season=False y use_temperature_history=True: cambia la estación por la temperatura media de
-  las 168 horas anteriores al origen y su diferencia con la media del día pronosticado. Con un solo
-  año de ajuste, la estación hace que el modelo repita la evolución del nivel de ese año.
-
-- weight_power: pondera cada fila por su escala (relativa a la del hogar con weight_by_customer)
-  elevada a esa potencia. Sin pesos, las filas con escala muy baja (vuelta de una casa vacía) tienen
-  cocientes enormes que dominan la pérdida L2 y sesgan el pronóstico hacia arriba; con potencia 2 la
-  pérdida es el error en kWh² y el sesgo pasa a ser negativo.
-
-Pérdida: L2 de partida (pregunta 3). Tweedie y L1 se prueban cambiando `params["objective"]`. La
-versión cuantílica (segunda tarea) usará objective="quantile" con un modelo por cuantil.
+Otras opciones de Config, descartadas en validación: target="ancla" (aprender la corrección sobre la
+media de 7 días), use_season=True, weight_power distinto de 1 y más hojas. La versión cuantílica
+(segunda tarea) usará objective="quantile" con un modelo por cuantil.
 
 Ejecutar como módulo para entrenar y evaluar en el pliegue de validación:
 
@@ -52,8 +52,8 @@ import pandas as pd
 from src.evaluation.panel import load_panel
 from src.evaluation.runner import RESULTS_DIR, evaluate_forecast, prepare, save_tables
 from src.evaluation.segments import WEATHER_PATH
-from src.evaluation.splits import FOLDS, HISTORY_DAYS, MAX_STEPS, Fold, forecast_grid, gather
-from src.features.calendar import hour_calendar, local_date
+from src.evaluation.splits import FOLDS, HISTORY_DAYS, HORIZON_DAYS, MAX_STEPS, Fold, forecast_grid, gather
+from src.features.calendar import LOCAL_TZ, hour_calendar, local_date
 from src.models.baselines import recent_hours, repeat_over_horizon
 
 COLD_C = 17.0
@@ -67,6 +67,9 @@ HISTORY_FEATURES = [*(f"lag_dia_{d}" for d in range(1, LAG_DAYS + 1)), "media_7_
                     "media_24h", "media_168h"]
 TEMPERATURE_HISTORY_FEATURES = ["temp_previa_7d", "dif_temp"]
 CL_FEATURES = ["cl_lag_dia_1", "cl_media_7_dias"]
+SENSITIVITY_FEATURES = ["sens_calor", "sens_frio"]
+HOT_DAY_C = 28.0
+COLD_DAY_C = 13.0
 TARGETS = ("ratio", "ancla")
 
 
@@ -83,13 +86,17 @@ class Config:
         "bagging_freq": 1,
         "verbosity": -1,
     })
-    num_boost_round: int = 500
+    num_boost_round: int = 3000
+    early_stopping_days: int | None = 42
+    early_stopping_rounds: int = 50
+    refit: bool = True
     origin_stride: int = 2
     row_fraction: float = 0.25
-    use_customer: bool = False
+    use_customer: bool = True
     use_season: bool = False
     use_temperature_history: bool = True
     use_cl_history: bool = True
+    use_climate_sensitivity: bool = True
     target: str = "ratio"
     weight_power: float = 1.0
     weight_by_customer: bool = True
@@ -107,6 +114,7 @@ class Config:
         calendar = [name for name in CALENDAR_FEATURES if self.use_season or name != "estacion"]
         extra = TEMPERATURE_HISTORY_FEATURES if self.use_temperature_history else []
         extra = [*extra, *CL_FEATURES] if self.use_cl_history else extra
+        extra = [*extra, *SENSITIVITY_FEATURES] if self.use_climate_sensitivity else extra
         extra = [*extra, "hogar"] if self.use_customer else extra
         return [*calendar, *WEATHER_FEATURES, *HISTORY_FEATURES, *extra]
 
@@ -215,11 +223,44 @@ def history_features(panel, grid, use_cl=False):
     return {name: (values / scale[:, :, None]).astype("float32") for name, values in result.items()}, scale
 
 
+def climate_sensitivity(panel, fold, weather):
+    """Respuesta de cada hogar al calor y al frío en el periodo de ajuste: dict nombre -> (hogares,).
+
+    Con el consumo medio horario de cada día local, dividido por la media del hogar:
+    - sens_calor: media de los días con máxima de HOT_DAY_C o más, entre la de los días templados, menos 1.
+    - sens_frio: lo mismo con los días de media de COLD_DAY_C o menos.
+    Los días templados tienen la media entre COLD_C y HOT_C y la máxima por debajo de HOT_DAY_C. Solo
+    se usan días del periodo de ajuste, así que es una característica fija del hogar, sin información
+    del periodo evaluado. Sirve para que el modelo global distinga, por ejemplo, los hogares con aire
+    acondicionado.
+    """
+    fit = fold.fit_hours(panel.timestamps)
+    dates = local_date(panel.timestamps[fit])
+    daily = pd.DataFrame(panel["demand_kwh"][:, fit].T, index=dates).groupby(level=0).mean()
+    daily = daily / daily.mean()
+
+    climate = weather[["temp_media_dia", "temp_max_dia"]]
+    climate = climate.groupby(np.asarray(local_date(climate.index.tz_localize("UTC")))).first()
+    climate = climate.reindex(daily.index)
+    hot = (climate["temp_max_dia"] >= HOT_DAY_C).to_numpy()
+    cold = (climate["temp_media_dia"] <= COLD_DAY_C).to_numpy()
+    mild = ((climate["temp_media_dia"] > COLD_C) & (climate["temp_media_dia"] < HOT_C)
+            & (climate["temp_max_dia"] < HOT_DAY_C)).to_numpy()
+    if min(hot.sum(), cold.sum(), mild.sum()) < 5:
+        raise ValueError("Hay menos de 5 días calurosos, fríos o templados en el periodo de ajuste")
+    base = daily[mild].mean().to_numpy()
+    return {"sens_calor": daily[hot].mean().to_numpy() / base - 1,
+            "sens_frio": daily[cold].mean().to_numpy() / base - 1}
+
+
 def build_features(panel, grid, weather, config):
     """Matriz de variables (hogares, orígenes, MAX_STEPS, variables) y la escala (hogares, orígenes)."""
     history, scale = history_features(panel, grid, use_cl=config.use_cl_history)
     target = target_features(grid, weather)
     shape = (len(panel.customers), *grid.in_horizon.shape)
+    if config.use_climate_sensitivity:
+        for name, values in climate_sensitivity(panel, grid.fold, weather).items():
+            target[name] = values.astype("float32")[:, None, None]
     if config.use_customer:
         target["hogar"] = np.arange(len(panel.customers), dtype="float32")[:, None, None]
     columns = {**history, **target}
@@ -250,8 +291,26 @@ def chunks(n, size):
         yield np.arange(start, min(start + size, n))
 
 
-def training_data(panel, fold, weather, config):
+def split_origins(grid, early_stopping_days):
+    """Índices de los orígenes de entrenamiento y de validación interna para la parada temprana.
+
+    La validación interna son los orígenes de los últimos early_stopping_days días. Los de
+    entrenamiento son los que terminan su horizonte antes del primer origen de validación, para que
+    ninguna hora se use en las dos partes.
+    """
+    dates = grid.origins.tz_convert(LOCAL_TZ).tz_localize(None).normalize()
+    first_valid = dates.max() - pd.Timedelta(days=early_stopping_days - 1)
+    valid = np.flatnonzero(dates >= first_valid)
+    train = np.flatnonzero(dates + pd.Timedelta(days=HORIZON_DAYS) <= first_valid)
+    if len(train) == 0 or len(valid) == 0:
+        raise ValueError("El periodo de ajuste es demasiado corto para esa validación interna")
+    return train, valid
+
+
+def training_data(panel, fold, weather, config, origins=None):
     """Filas de entrenamiento (X, y, w) con el objetivo normalizado, solo del periodo de ajuste.
+
+    origins restringe los orígenes del periodo de ajuste (índices, antes de aplicar origin_stride).
 
     El peso w es la escala elevada a weight_power: 1 con 0, y con 2 la pérdida L2 sobre el cociente
     equivale al error en kWh². Con weight_by_customer, la escala se divide antes por la escala media
@@ -259,6 +318,8 @@ def training_data(panel, fold, weather, config):
     """
     rng = np.random.default_rng(config.seed)
     grid = forecast_grid(fit_period_fold(fold))
+    if origins is not None:
+        grid = subgrid(grid, origins)
     grid = subgrid(grid, np.arange(0, len(grid.origins), config.origin_stride))
     parts_X, parts_y, parts_w, parts_c = [], [], [], []
     for origins in chunks(len(grid.origins), config.origin_chunk):
@@ -288,11 +349,27 @@ def train(panel, fold, weather, config=None):
     import lightgbm as lgb
 
     config = config or Config()
-    X, y, w = training_data(panel, fold, weather, config)
     categorical = ["hogar"] if config.use_customer else []
-    dataset = lgb.Dataset(X, y, weight=w, feature_name=config.features, categorical_feature=categorical)
     params = {**config.params, "seed": config.seed}
-    return lgb.train(params, dataset, num_boost_round=config.num_boost_round)
+
+    def dataset(origins=None, reference=None):
+        X, y, w = training_data(panel, fold, weather, config, origins)
+        return lgb.Dataset(X, y, weight=w, feature_name=config.features, categorical_feature=categorical,
+                           reference=reference)
+
+    if config.early_stopping_days is None:
+        return lgb.train(params, dataset(), num_boost_round=config.num_boost_round)
+    train_origins, valid_origins = split_origins(forecast_grid(fit_period_fold(fold)), config.early_stopping_days)
+    train_set = dataset(train_origins)
+    valid_set = dataset(valid_origins, reference=train_set)
+    model = lgb.train(params, train_set, num_boost_round=config.num_boost_round, valid_sets=[valid_set],
+                      callbacks=[lgb.early_stopping(config.early_stopping_rounds, verbose=False)])
+    if not config.refit:
+        return model
+    # Con un solo año de ajuste, la validación interna quita al entrenamiento el final del periodo, que
+    # es la transición de estación previa al año evaluado. Se reentrena con todo el periodo y el número
+    # de árboles elegido.
+    return lgb.train(params, dataset(), num_boost_round=model.best_iteration)
 
 
 def predict(model, panel, grid, weather, config=None):

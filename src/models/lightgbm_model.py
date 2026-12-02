@@ -22,6 +22,18 @@ Entrenamiento
 - Para limitar el tamaño se toma uno de cada `origin_stride` orígenes y una fracción `row_fraction`
   de las filas.
 
+Variantes (Config):
+- target="ancla": el modelo aprende la corrección sobre la media de 7 días normalizada, en vez del
+  consumo normalizado entero. Sin información, devuelve la referencia.
+- use_season=False y use_temperature_history=True: cambia la estación por la temperatura media de
+  las 168 horas anteriores al origen y su diferencia con la media del día pronosticado. Con un solo
+  año de ajuste, la estación hace que el modelo repita la evolución del nivel de ese año.
+
+- weight_power: pondera cada fila por su escala (relativa a la del hogar con weight_by_customer)
+  elevada a esa potencia. Sin pesos, las filas con escala muy baja (vuelta de una casa vacía) tienen
+  cocientes enormes que dominan la pérdida L2 y sesgan el pronóstico hacia arriba; con potencia 2 la
+  pérdida es el error en kWh² y el sesgo pasa a ser negativo.
+
 Pérdida: L2 de partida (pregunta 3). Tweedie y L1 se prueban cambiando `params["objective"]`. La
 versión cuantílica (segunda tarea) usará objective="quantile" con un modelo por cuantil.
 
@@ -37,6 +49,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from src.evaluation.panel import load_panel
 from src.evaluation.runner import RESULTS_DIR, evaluate_forecast, prepare, save_tables
 from src.evaluation.segments import WEATHER_PATH
 from src.evaluation.splits import FOLDS, HISTORY_DAYS, MAX_STEPS, Fold, forecast_grid, gather
@@ -52,6 +65,9 @@ CALENDAR_FEATURES = ["paso", "dia_horizonte", "hora_local", "hora_estandar", "di
 WEATHER_FEATURES = ["temp", "temp_media_dia", "temp_max_dia", "grados_frio", "grados_calor"]
 HISTORY_FEATURES = [*(f"lag_dia_{d}" for d in range(1, LAG_DAYS + 1)), "media_7_dias", "lag_semana",
                     "media_24h", "media_168h"]
+TEMPERATURE_HISTORY_FEATURES = ["temp_previa_7d", "dif_temp"]
+CL_FEATURES = ["cl_lag_dia_1", "cl_media_7_dias"]
+TARGETS = ("ratio", "ancla")
 
 
 @dataclass
@@ -71,13 +87,28 @@ class Config:
     origin_stride: int = 2
     row_fraction: float = 0.25
     use_customer: bool = False
+    use_season: bool = False
+    use_temperature_history: bool = True
+    use_cl_history: bool = True
+    target: str = "ratio"
+    weight_power: float = 1.0
+    weight_by_customer: bool = True
     origin_chunk: int = 20
     seed: int = 0
 
+    def __post_init__(self):
+        if self.target not in TARGETS:
+            raise ValueError(f"Objetivo desconocido: {self.target}. Opciones: {TARGETS}")
+        if self.weight_power < 0:
+            raise ValueError("weight_power no puede ser negativo")
+
     @property
     def features(self):
-        extra = ["hogar"] if self.use_customer else []
-        return [*CALENDAR_FEATURES, *WEATHER_FEATURES, *HISTORY_FEATURES, *extra]
+        calendar = [name for name in CALENDAR_FEATURES if self.use_season or name != "estacion"]
+        extra = TEMPERATURE_HISTORY_FEATURES if self.use_temperature_history else []
+        extra = [*extra, *CL_FEATURES] if self.use_cl_history else extra
+        extra = [*extra, "hogar"] if self.use_customer else extra
+        return [*calendar, *WEATHER_FEATURES, *HISTORY_FEATURES, *extra]
 
 
 # ── Clima ─────────────────────────────────────────────────────────────
@@ -98,7 +129,9 @@ def weather_features(temperature):
     }, index=pd.DatetimeIndex(temperature.index).tz_convert(None))
     frame["grados_frio"] = (COLD_C - frame["temp"]).clip(lower=0)
     frame["grados_calor"] = (frame["temp"] - HOT_C).clip(lower=0)
-    return frame[WEATHER_FEATURES]
+    # Media de las 168 horas que terminan en cada marca: en un origen, solo usa horas anteriores.
+    frame["temp_media_168h"] = frame["temp"].rolling(24 * LAG_DAYS).mean()
+    return frame[[*WEATHER_FEATURES, "temp_media_168h"]]
 
 
 def load_weather_features(path=WEATHER_PATH):
@@ -124,9 +157,11 @@ def target_features(grid, weather):
     """Calendario y clima de cada hora pronosticada: dict nombre -> (orígenes, MAX_STEPS), NaN fuera del horizonte."""
     targets = pd.DatetimeIndex(grid.target_utc[grid.in_horizon]).tz_localize("UTC")
     hours = hour_calendar(targets)
-    climate = weather.reindex(targets.tz_convert(None))
+    climate = weather[WEATHER_FEATURES].reindex(targets.tz_convert(None))
     if climate.isna().any().any():
         raise ValueError("Falta el clima de alguna hora pronosticada")
+    previous = weather["temp_media_168h"].reindex(grid.origins.tz_convert(None)).to_numpy()
+    previous = np.broadcast_to(previous[:, None], grid.in_horizon.shape)
 
     columns = {
         "paso": np.broadcast_to(grid.steps, grid.in_horizon.shape),
@@ -138,6 +173,7 @@ def target_features(grid, weather):
         "navidad": hours["navidad"].to_numpy(),
         "estacion": hours["estacion"].cat.codes.to_numpy(),
         **{name: climate[name].to_numpy() for name in WEATHER_FEATURES},
+        "temp_previa_7d": previous,
     }
     result = {}
     for name, values in columns.items():
@@ -147,14 +183,17 @@ def target_features(grid, weather):
         else:
             matrix[grid.in_horizon] = values
         result[name] = matrix
+    result["dif_temp"] = result["temp_media_dia"] - result["temp_previa_7d"]
     return result
 
 
-def history_features(panel, grid):
+def history_features(panel, grid, use_cl=False):
     """Retardos relativos al origen, divididos por la escala.
 
     Devuelve (dict nombre -> (hogares, orígenes, MAX_STEPS), escala (hogares, orígenes)). La escala es
     la media del hogar en los 28 días anteriores al origen; es NaN si falta alguna de esas horas.
+    Con use_cl añade el CL de la misma hora del último día y su media de 7 días, también divididos
+    por la escala del consumo total; el panel necesita entonces la columna cl_kwh.
     """
     recent = recent_hours(panel, grid, 24 * HISTORY_DAYS)
     scale = recent.mean(axis=2)
@@ -169,12 +208,16 @@ def history_features(panel, grid):
     levels = {"media_24h": recent[:, :, -24:].mean(axis=2), "media_168h": week.mean(axis=2)}
     for name, level in levels.items():
         result[name] = np.broadcast_to(level[:, :, None], result["media_7_dias"].shape)
+    if use_cl:
+        cl = recent_hours(panel, grid, 24 * LAG_DAYS, "cl_kwh").reshape(week.shape[0], week.shape[1], LAG_DAYS, 24)
+        result["cl_lag_dia_1"] = repeat_over_horizon(cl[:, :, -1, :], grid, 24)
+        result["cl_media_7_dias"] = repeat_over_horizon(cl.mean(axis=2), grid, 24)
     return {name: (values / scale[:, :, None]).astype("float32") for name, values in result.items()}, scale
 
 
 def build_features(panel, grid, weather, config):
     """Matriz de variables (hogares, orígenes, MAX_STEPS, variables) y la escala (hogares, orígenes)."""
-    history, scale = history_features(panel, grid)
+    history, scale = history_features(panel, grid, use_cl=config.use_cl_history)
     target = target_features(grid, weather)
     shape = (len(panel.customers), *grid.in_horizon.shape)
     if config.use_customer:
@@ -189,6 +232,13 @@ def build_features(panel, grid, weather, config):
 # ── Entrenamiento y pronóstico ────────────────────────────────────────
 
 
+def anchor(X, config):
+    """Lo que se resta al objetivo normalizado: 0 con "ratio", la media de 7 días con "ancla"."""
+    if config.target == "ratio":
+        return 0.0
+    return X[..., config.features.index("media_7_dias")]
+
+
 def fit_period_fold(fold):
     """Pseudo-pliegue cuyos orígenes son los del periodo de ajuste con 28 días de historia y el horizonte dentro."""
     first = fold.fit_first_day + pd.Timedelta(days=HISTORY_DAYS + 1)
@@ -201,22 +251,36 @@ def chunks(n, size):
 
 
 def training_data(panel, fold, weather, config):
-    """Filas de entrenamiento (X, y) con el objetivo normalizado, solo del periodo de ajuste."""
+    """Filas de entrenamiento (X, y, w) con el objetivo normalizado, solo del periodo de ajuste.
+
+    El peso w es la escala elevada a weight_power: 1 con 0, y con 2 la pérdida L2 sobre el cociente
+    equivale al error en kWh². Con weight_by_customer, la escala se divide antes por la escala media
+    del hogar, para que los hogares que más consumen no pesen más. Los pesos se dividen por su media.
+    """
     rng = np.random.default_rng(config.seed)
     grid = forecast_grid(fit_period_fold(fold))
     grid = subgrid(grid, np.arange(0, len(grid.origins), config.origin_stride))
-    parts_X, parts_y = [], []
+    parts_X, parts_y, parts_w, parts_c = [], [], [], []
     for origins in chunks(len(grid.origins), config.origin_chunk):
         chunk = subgrid(grid, origins)
         X, scale = build_features(panel, chunk, weather, config)
-        y = gather(panel, "demand_kwh", chunk) / scale[:, :, None]
+        y = gather(panel, "demand_kwh", chunk) / scale[:, :, None] - anchor(X, config)
         keep = chunk.in_horizon[None] & np.isfinite(y)
         if "cl_estimated" in panel.values:
             keep &= ~gather(panel, "cl_estimated", chunk)
         keep &= rng.random(keep.shape) < config.row_fraction
         parts_X.append(X[keep])
         parts_y.append(y[keep].astype("float32"))
-    return np.concatenate(parts_X), np.concatenate(parts_y)
+        parts_w.append(np.broadcast_to(scale[:, :, None], keep.shape)[keep])
+        parts_c.append(np.broadcast_to(np.arange(len(panel.customers))[:, None, None], keep.shape)[keep])
+    X, y = np.concatenate(parts_X), np.concatenate(parts_y)
+    if config.weight_power == 0:
+        return X, y, np.ones(len(y), dtype="float32")
+    scale, customer = np.concatenate(parts_w), np.concatenate(parts_c)
+    if config.weight_by_customer:
+        scale = scale / (np.bincount(customer, weights=scale) / np.maximum(np.bincount(customer), 1))[customer]
+    w = scale ** config.weight_power
+    return X, y, (w / w.mean()).astype("float32")
 
 
 def train(panel, fold, weather, config=None):
@@ -224,9 +288,9 @@ def train(panel, fold, weather, config=None):
     import lightgbm as lgb
 
     config = config or Config()
-    X, y = training_data(panel, fold, weather, config)
+    X, y, w = training_data(panel, fold, weather, config)
     categorical = ["hogar"] if config.use_customer else []
-    dataset = lgb.Dataset(X, y, feature_name=config.features, categorical_feature=categorical)
+    dataset = lgb.Dataset(X, y, weight=w, feature_name=config.features, categorical_feature=categorical)
     params = {**config.params, "seed": config.seed}
     return lgb.train(params, dataset, num_boost_round=config.num_boost_round)
 
@@ -238,7 +302,7 @@ def predict(model, panel, grid, weather, config=None):
     for origins in chunks(len(grid.origins), config.origin_chunk):
         chunk = subgrid(grid, origins)
         X, scale = build_features(panel, chunk, weather, config)
-        values = model.predict(X.reshape(-1, X.shape[-1])).reshape(X.shape[:-1])
+        values = model.predict(X.reshape(-1, X.shape[-1])).reshape(X.shape[:-1]) + anchor(X, config)
         values = values * scale[:, :, None]
         values[:, ~chunk.in_horizon] = np.nan
         forecast[:, origins] = values
@@ -249,6 +313,8 @@ def run(fold, allow_test=False, config=None, output_dir=RESULTS_DIR):
     """Entrena, pronostica y evalúa en un pliegue, y guarda las tablas y el modelo en output_dir."""
     config = config or Config()
     context = prepare(fold, allow_test=allow_test)
+    if config.use_cl_history:
+        context = dataclasses.replace(context, panel=load_panel(columns=("demand_kwh", "cl_estimated", "cl_kwh")))
     weather = load_weather_features()
     model = train(context.panel, fold, weather, config)
     print("Entrenado")

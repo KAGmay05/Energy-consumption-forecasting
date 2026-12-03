@@ -11,6 +11,7 @@ import pandas as pd
 
 from src.evaluation.panel import DATA_PATH, load_panel
 from src.generation.pv import specific_yield
+from src.generation.calibration import load_home_factors
 
 PROCESSED_DIR = Path(__file__).resolve().parents[2] / "data" / "processed"
 WEATHER_PATH = PROCESSED_DIR / "era5_processed.parquet"
@@ -61,9 +62,12 @@ def load_specific_yield(path=YIELD_PATH):
     return pd.read_parquet(path)[YIELD_COLUMN]
 
 
-def load_pv_matrix(panel, yield_path=YIELD_PATH, data_path=DATA_PATH):
-    """Matriz FV de un panel a partir del rendimiento guardado."""
-    return pv_matrix(panel, load_specific_yield(yield_path), load_capacities(panel.customers, data_path))
+def load_pv_matrix(panel, yield_path=YIELD_PATH, data_path=DATA_PATH, calibrated=False):
+    """Matriz FV de un panel; calibrated=True aplica el factor por hogar estimado con GG de 2010-11."""
+    matrix = pv_matrix(panel, load_specific_yield(yield_path), load_capacities(panel.customers, data_path))
+    if calibrated:
+        matrix = matrix * load_home_factors(panel.customers)[:, None]
+    return matrix
 
 
 if __name__ == "__main__":

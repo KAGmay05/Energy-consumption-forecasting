@@ -12,7 +12,7 @@ class PVConfig:
     latitude: float = -33.8688
     longitude: float = 151.2093
     altitude_m: float = 20.0
-    surface_tilt: float = 30.0
+    surface_tilt: float = 10.0  # inclinación efectiva calibrada con GG de 2010-11
     surface_azimuth: float = 0.0  # pvlib: 0 = norte, 180 = sur
     albedo: float = 0.2
     transposition_model: str = "perez"

@@ -3,7 +3,7 @@ import pandas as pd
 
 from src.evaluation.panel import Panel
 from src.generation.validation import (clear_days, clear_sky_ghi, lag_test,
-                                       local_day_ids, masked_generation, shift_hours)
+                                       local_day_ids, masked_generation, shift_hours, anomalous_generation_mask)
 
 
 def test_clear_days_flags_cloudy_and_partial_days():
@@ -33,3 +33,14 @@ def test_masked_generation_excludes_unreliable_and_missing_hours():
                   values={"gg_kwh": gg, "gg_unreliable": unreliable})
     masked = masked_generation(panel)
     np.testing.assert_array_equal(np.isfinite(masked), [[True, False, True, False], [False] * 4])
+
+
+def test_anomalous_generation_flags_outage_and_expansion_months():
+    month_keys = np.repeat([f"2012-{m:02d}" for m in range(1, 13)], 30 * 24)
+    pv = np.ones((2, len(month_keys)))
+    gg = pv.copy()
+    gg[0, month_keys == "2012-05"] = 0.0  # avería
+    gg[1, month_keys == "2012-03"] *= 3.0  # ampliación
+    mask = anomalous_generation_mask(pv, gg, month_keys)
+    assert set(month_keys[mask[0]]) == {"2012-05"}
+    assert set(month_keys[mask[1]]) == {"2012-03"}

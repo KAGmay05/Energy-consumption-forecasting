@@ -8,7 +8,7 @@ import pandas as pd
 from src.evaluation.panel import load_panel
 from src.generation.matrix import load_capacities, load_pv_matrix, load_weather
 from src.generation.validation import (LOCAL_TZ, clear_days, home_metrics, hours_in_days,
-                                       lag_test, local_day_ids, masked_generation)
+                                       lag_test, local_day_ids, masked_generation, clean_generation)
 
 MIN_DAYS = 20
 SEASONS = {12: "verano", 1: "verano", 2: "verano", 3: "otoño", 4: "otoño", 5: "otoño",
@@ -30,7 +30,11 @@ def main():
     panel = load_panel(columns=("demand_kwh", "gg_kwh", "gg_unreliable"))
     pv = load_pv_matrix(panel)
     capacities = load_capacities(panel.customers)
-    gg = masked_generation(panel)
+    raw = masked_generation(panel)
+    gg = clean_generation(panel, pv)
+    removed = np.isfinite(raw) & ~np.isfinite(gg)
+    print(f"GG excluida por meses anómalos: {100 * removed.sum() / np.isfinite(raw).sum():.2f} % de las horas, "
+        f"{int(removed.any(axis=1).sum())} hogares\n")
 
     days = local_day_ids(panel.timestamps)
     day_keys = days.to_numpy()

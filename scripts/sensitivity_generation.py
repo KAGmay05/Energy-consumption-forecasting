@@ -13,7 +13,7 @@ from src.generation.config import DEFAULT_CONFIG
 from src.generation.matrix import load_capacities, load_weather, pv_matrix
 from src.generation.pv import specific_yield
 from src.generation.validation import (clear_days, home_metrics, hours_in_days,
-                                       local_day_ids, masked_generation)
+                                       local_day_ids, clean_generation)
 
 TILTS = (10, 15, 20)
 AZIMUTHS = (0,)  # pvlib: 0 = norte, 90 = este
@@ -30,7 +30,6 @@ def evaluate(pv, gg, capacities, hours, day_keys):
 def main():
     panel = load_panel(columns=("demand_kwh", "gg_kwh", "gg_unreliable"))
     capacities = load_capacities(panel.customers)
-    gg = masked_generation(panel)
     weather = load_weather()
 
     days = local_day_ids(panel.timestamps)
@@ -43,6 +42,7 @@ def main():
     for tilt, azimuth, losses in product(TILTS, AZIMUTHS, DC_LOSSES):
         config = replace(DEFAULT_CONFIG, surface_tilt=tilt, surface_azimuth=azimuth, dc_losses=losses)
         pv = pv_matrix(panel, specific_yield(weather, config), capacities)
+        gg = clean_generation(panel, pv)
         bias, nrmse = evaluate(pv, gg, capacities, clear, day_keys)
         summer, _ = evaluate(pv, gg, capacities, in_year & (seasons == "verano"), day_keys)
         winter, _ = evaluate(pv, gg, capacities, in_year & (seasons == "invierno"), day_keys)

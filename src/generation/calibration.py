@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.generation.validation import daily_totals, local_day_ids, masked_generation
+from src.generation.validation import (anomalous_generation_mask, daily_totals,
+                                       local_day_ids, masked_generation)
 
 PROCESSED_DIR = Path(__file__).resolve().parents[2] / "data" / "processed"
 FACTORS_PATH = PROCESSED_DIR / "pv_home_factors.parquet"
@@ -32,10 +33,13 @@ def home_factors(pv, gg, hours, day_keys, min_days=MIN_DAYS):
 
 
 def estimate_home_factors(panel, pv):
-    """Factores de cada hogar con GG de 2010-11 (el panel debe traer gg_kwh y gg_unreliable)."""
+    """Factores de cada hogar con GG de 2010-11, sin sus meses anómalos."""
     days = local_day_ids(panel.timestamps)
+    month_keys = days.strftime("%Y-%m").to_numpy()
     hours = np.asarray((days >= CALIBRATION_FIRST_DAY) & (days <= CALIBRATION_LAST_DAY))
-    table = home_factors(pv, masked_generation(panel), hours, days.to_numpy())
+    gg = masked_generation(panel)
+    anomalous = anomalous_generation_mask(pv, gg, month_keys, reference=np.unique(month_keys[hours]))
+    table = home_factors(pv, np.where(anomalous, np.nan, gg), hours, days.to_numpy())
     table.index = pd.Index(panel.customers, name="customer")
     return table
 

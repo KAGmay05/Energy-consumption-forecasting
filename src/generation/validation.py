@@ -58,6 +58,28 @@ def masked_generation(panel):
     return np.where(valid, gg, np.nan)
 
 
+ANOMALY_LOW = 0.5
+ANOMALY_HIGH = 2.0
+
+
+def anomalous_generation_mask(pv, gg, month_keys, reference=None, low=ANOMALY_LOW, high=ANOMALY_HIGH):
+    """Horas de meses en que GG se aparta mucho de la FV del propio hogar (averías, cambios de capacidad)."""
+    valid = np.isfinite(gg)
+    gg_month = pd.DataFrame(np.where(valid, gg, 0.0).T).groupby(month_keys).sum()
+    pv_month = pd.DataFrame(np.where(valid, pv, 0.0).T).groupby(month_keys).sum()
+    ratio = gg_month / pv_month.where(pv_month > 0)
+    typical = (ratio if reference is None else ratio[ratio.index.isin(reference)]).median()
+    abnormal = (ratio < low * typical) | (ratio > high * typical)
+    return abnormal.reindex(month_keys).to_numpy(dtype=bool).T
+
+
+def clean_generation(panel, pv):
+    """GG válida y sin los meses anómalos de cada hogar."""
+    gg = masked_generation(panel)
+    month_keys = local_day_ids(panel.timestamps).strftime("%Y-%m").to_numpy()
+    return np.where(anomalous_generation_mask(pv, gg, month_keys), np.nan, gg)
+
+
 def daily_totals(values, day_keys):
     """Energía diaria por hogar (días x hogares); NaN si el día está incompleto."""
     groups = pd.DataFrame(values.T).groupby(day_keys)

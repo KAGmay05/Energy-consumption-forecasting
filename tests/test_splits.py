@@ -4,7 +4,7 @@ import pytest
 
 from src.evaluation.splits import (MAX_STEPS, TEST, VALIDATION, evaluable_pairs, evaluation_mask, forecast_grid,
                                    gather)
-from tests.conftest import CL_ESTIMATED_DAY, GAP_DAY
+from conftest import CL_ESTIMATED_DAY, GAP_DAY
 
 
 @pytest.fixture(scope="module")

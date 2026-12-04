@@ -3,7 +3,7 @@ import pandas as pd
 
 from src.evaluation.segments import daily_max_temperature, day_segments, grid_segments
 from src.evaluation.splits import VALIDATION, forecast_grid
-from tests.conftest import hours_between
+from conftest import hours_between
 
 
 def test_daily_max_uses_the_local_day():

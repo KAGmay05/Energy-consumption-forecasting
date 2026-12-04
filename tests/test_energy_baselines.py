@@ -7,7 +7,7 @@ from src.evaluation.panel import build_panel
 from src.evaluation.splits import VALIDATION
 from src.features.calendar import local_date
 from src.models.energy_baselines import LEADS, block_sums, daily_energy, evaluate_blocks
-from tests.conftest import hours_between
+from conftest import hours_between
 
 STAMPS = hours_between(pd.Timestamp("2010-07-01"), pd.Timestamp("2012-06-30"))
 ESTIMATED_DAY = pd.Timestamp("2012-03-01")

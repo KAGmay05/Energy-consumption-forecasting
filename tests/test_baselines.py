@@ -7,7 +7,7 @@ from src.evaluation.runner import prepare
 from src.evaluation.splits import TEST, Fold, forecast_grid
 from src.features.calendar import hour_calendar
 from src.models.baselines import BASELINES, climatology, persistence, recent_days
-from tests.conftest import hours_between
+from conftest import hours_between
 
 FOLD = Fold("prueba", pd.Timestamp("2011-01-01"), pd.Timestamp("2011-12-31"),
             pd.Timestamp("2012-01-01"), pd.Timestamp("2012-06-30"))

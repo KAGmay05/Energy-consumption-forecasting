@@ -4,7 +4,7 @@ import pytest
 
 from src.features.calendar import local_date
 from src.features.vacancy import flag_vacant_days, typical_hour
-from tests.conftest import hours_between
+from conftest import hours_between
 
 FIRST_DAY, LAST_DAY = pd.Timestamp("2011-01-01"), pd.Timestamp("2011-01-30")
 

@@ -1,9 +1,9 @@
 """Marca de casa vacía (docs/modelado/decisiones.md, sección 6).
 
 Para cada hogar y día local, la hora típica es la mediana de sus horas de GC. La habitual del
-hogar es la mediana de su hora típica en el periodo de referencia, los dos años de
-entrenamiento. Un día se marca si su hora típica es menor que el 30 % de la habitual y forma parte
-de una racha de al menos 3 días seguidos así (forecasting_eda.ipynb, sección 2.5).
+hogar es la mediana de su hora típica en el periodo de ajuste del pliegue. Un día se marca si su
+hora típica es menor que el 30 % de la habitual y forma parte de una racha de al menos 3 días
+seguidos así (forecasting_eda.ipynb, sección 2.5).
 
 La marca se calcula conociendo el consumo del propio día, así que solo sirve para evaluar o para
 probar a quitar días del entrenamiento. Nunca debe usarse como variable de entrada.
@@ -15,8 +15,6 @@ from src.features.calendar import local_date
 
 VACANCY_RATIO = 0.30
 MIN_RUN_DAYS = 3
-REFERENCE_FIRST_DAY = pd.Timestamp("2010-07-01")
-REFERENCE_LAST_DAY = pd.Timestamp("2012-06-30")
 
 
 def typical_hour(data):
@@ -33,9 +31,11 @@ def typical_hour(data):
     return typical.rename_axis(["customer", "fecha_local"]).rename("hora_tipica")
 
 
-def flag_vacant_days(typical, reference_first_day=REFERENCE_FIRST_DAY, reference_last_day=REFERENCE_LAST_DAY,
-                     ratio=VACANCY_RATIO, min_days=MIN_RUN_DAYS):
+def flag_vacant_days(typical, reference_first_day, reference_last_day, ratio=VACANCY_RATIO, min_days=MIN_RUN_DAYS):
     """Marca los días de casa vacía a partir de la hora típica de cada hogar y día (typical_hour).
+
+    La habitual de cada hogar sale de los días entre reference_first_day y reference_last_day, ambos
+    incluidos. No tienen valor por defecto para que cada pliegue use su periodo de ajuste.
 
     Una racha se corta al cambiar de hogar o cuando falta un día, como en el hueco del hogar 2
     (G14): los días a cada lado del hueco no se cuentan como seguidos.

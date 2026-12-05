@@ -24,9 +24,8 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 |---|---|
 | Qué modelos se harán y en qué orden | [Plan.md](Plan.md) |
 | Por qué se eligieron esos métodos, según la literatura | [estado_del_arte.md](estado_del_arte.md) |
-| De dónde sale cada archivo de datos, su huella, sus columnas y su licencia | [docs/data/MANIFEST.md](docs/data/MANIFEST.md) |
-| La ficha de Ausgrid y lo que se verificó al elegirlo | [docs/data/inventory.md](docs/data/inventory.md) |
-| Qué les falta a los datos y cómo se trata (G1 a G14) | [docs/data/gaps.md](docs/data/gaps.md) |
+| De dónde sale cada archivo de datos, su ficha, su huella, sus columnas y su licencia | [docs/data/MANIFEST.md](docs/data/MANIFEST.md) |
+| Qué les falta a los datos y cómo se trata (G1 a G15) | [docs/data/gaps.md](docs/data/gaps.md) |
 | Cómo se miden los modelos y qué se ha decidido sobre ellos | [docs/modelado/decisiones.md](docs/modelado/decisiones.md) |
 | Qué error tiene cada modelo y cuál hay que superar | [docs/modelado/resultados.md](docs/modelado/resultados.md) |
 
@@ -56,8 +55,7 @@ src/features/        Calendario y marcas
 src/evaluation/      Pliegues, métricas y segmentos
 src/models/          Modelos
 tests/               Pruebas del código
-scripts/             Descarga de ERA5 (00_download_weather.py) y una prueba inicial
-                     con Ausgrid que no forma parte del proceso (scratch_ausgrid_sample.py)
+scripts/             Descarga de ERA5 (00_download_weather.py)
 data/                Datos y resultados. No se suben a git
 ```
 
@@ -71,7 +69,7 @@ data/                Datos y resultados. No se suben a git
 | La generación FV | `src/generation/`, `notebooks/generation/generacion_<nombre>.ipynb` y `docs/modelado/generacion.md` |
 | La batería y Monte Carlo | `src/simulation/`, `notebooks/simulation/<nombre>.ipynb` y `docs/modelado/simulacion.md` |
 | Un archivo de datos | [MANIFEST.md](docs/data/MANIFEST.md) |
-| Una carencia de los datos | [gaps.md](docs/data/gaps.md), con el número siguiente (G15, G16...) |
+| Una carencia de los datos | [gaps.md](docs/data/gaps.md), con el número siguiente (G16, G17...) |
 
 Las carpetas y los documentos que aún no existen se crean al empezar esa parte.
 
@@ -133,7 +131,7 @@ El proceso completo tarda alrededor de un minuto. **El archivo que se usa para l
 
 ## Cómo se evalúan los modelos
 
-Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md): origen diario a las 00:00 hora local, horizonte de 14 días, pliegues de validación (2011-2012) y test (2012-2013), métricas y segmentos. El código que las aplica:
+Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md). El código que las aplica:
 
 | Módulo | Contenido |
 |---|---|
@@ -153,7 +151,7 @@ Las referencias se evalúan en el pliegue de validación con:
 python -m src.models.baselines
 ```
 
-Tarda unos minutos y guarda las tablas en `data/results/referencias_validacion_*.parquet`. El cuaderno [baselines.ipynb](notebooks/models/baselines.ipynb) las lee y fija el **umbral de medición**: el error que tiene que mejorar cada modelo, por día de horizonte hasta 14 días y, para semanas y meses, según la antelación. Las cifras están en [resultados.md](docs/modelado/resultados.md). El test se usa una sola vez por modelo, así que solo se evalúa si se pide de forma explícita: `--fold test --confirmo-test`.
+Tarda unos minutos y guarda en `data/results/` las tablas (`referencias_validacion_*.parquet`) y los umbrales (`umbral_validacion_*.parquet`). El cuaderno [baselines.ipynb](notebooks/models/baselines.ipynb) los lee, y las cifras están en [resultados.md](docs/modelado/resultados.md). El pliegue de test solo se ejecuta si se pide de forma explícita, con `--fold test --confirmo-test` ([decisiones.md](docs/modelado/decisiones.md), sección 2).
 
 Cualquier otro modelo se evalúa entregando sus pronósticos como una matriz `y_pred` de forma (hogares, orígenes, 337), alineada con el `ForecastGrid` del pliegue:
 

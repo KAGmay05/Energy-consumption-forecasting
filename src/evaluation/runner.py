@@ -35,6 +35,18 @@ class EvaluationContext:
     segments: dict
 
 
+def fold_vacancy(gc, fold):
+    """Marca de casa vacía de un pliegue: la habitual sale de su periodo de ajuste y no se lee nada posterior a él.
+
+    gc necesita las columnas customer, timestamp_utc y gc_kwh. Los días posteriores al último del
+    pliegue se quitan antes de buscar las rachas: si no, una racha que sigue en el año de test
+    podría marcar los últimos días de validación.
+    """
+    typical = typical_hour(gc)
+    typical = typical[typical.index.get_level_values("fecha_local") <= fold.eval_last_day]
+    return flag_vacant_days(typical, fold.fit_first_day, fold.fit_last_day)
+
+
 def prepare(fold, allow_test=False, path=DATA_PATH):
     """Carga los datos y prepara la evaluación de un pliegue."""
     if fold.name == "test" and not allow_test:
@@ -43,7 +55,7 @@ def prepare(fold, allow_test=False, path=DATA_PATH):
     grid = forecast_grid(fold)
 
     gc = pd.read_parquet(path, columns=["customer", "timestamp_utc", "gc_kwh"])
-    vacancy = flag_vacant_days(typical_hour(gc))
+    vacancy = fold_vacancy(gc, fold)
     dates = pd.date_range(fold.eval_first_day, fold.eval_last_day)
     segments = grid_segments(grid, day_segments(dates, load_daily_max_temperature()),
                              vacancy=vacancy, customers=panel.customers)

@@ -136,6 +136,9 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/evaluation/splits.py` | Pliegues, orígenes, horizonte y horas que se evalúan |
 | `src/evaluation/segments.py` | Segmentos: tipo de día, estación, Navidad, calor y casa vacía |
 | `src/evaluation/metrics.py` | MASE, MAE, sesgo y error de la energía diaria |
+| `src/evaluation/quantile_metrics.py` | Cobertura, anchura, pinball y Winkler de cuantiles e intervalos |
+| `src/evaluation/cqr.py` | Calibración CQR de intervalos ya calculados |
+| `src/evaluation/comparar_cuantiles.py` | Compara los cuantiles de varios modelos (TFT, LightGBM con CQR) |
 | `src/evaluation/runner.py` | Prepara la evaluación de un pliegue y guarda las tablas |
 | `src/models/baselines.py` | Los cinco modelos de referencia horarios |
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |

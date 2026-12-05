@@ -23,7 +23,7 @@ import pandas as pd
 from src.evaluation.runner import RESULTS_DIR, combine, evaluate_forecast, prepare, save_tables
 from src.evaluation.splits import FOLDS
 from src.features.calendar import SEASON_ORDER, hour_calendar
-from src.models.energy_baselines import evaluate_blocks
+from src.models.energy_baselines import block_threshold, evaluate_blocks
 
 CLIMATOLOGY_CELLS = len(SEASON_ORDER) * 2 * 24
 
@@ -105,11 +105,28 @@ BASELINES = {
 }
 
 
+def hourly_threshold(tables):
+    """Umbral horario por día de horizonte (docs/modelado/decisiones.md, sección 3).
+
+    tables son las tablas de todas las referencias, como las devuelve combine. mase, sesgo y
+    error_energia son los de la media de 7 días, y mase_mediana_7_dias es la referencia del MAE. Los
+    cuatro son la mediana de los hogares.
+    """
+    by_day = tables["por_dia"]
+    reference = by_day.loc["media_7_dias"]
+    return pd.DataFrame({
+        "mase": reference["mase_mediana"],
+        "sesgo": reference["sesgo_mediana"],
+        "error_energia": tables["energia_diaria"].loc["media_7_dias", "error_energia_mediana"],
+        "mase_mediana_7_dias": by_day.loc["mediana_7_dias", "mase_mediana"],
+    })
+
+
 def run(fold, allow_test=False, output_dir=RESULTS_DIR):
     """Evalúa en un pliegue las referencias horarias y las de semanas y meses, y guarda las tablas en output_dir.
 
     La tabla bloques tiene el error de la energía de bloques de 7 y 28 días según la antelación
-    (energy_baselines.py).
+    (energy_baselines.py). Guarda también los umbrales, el horario y el de bloques.
     """
     context = prepare(fold, allow_test=allow_test)
     results = {}
@@ -120,6 +137,8 @@ def run(fold, allow_test=False, output_dir=RESULTS_DIR):
     tables["bloques"] = evaluate_blocks(context.panel, fold, context.energy_scale)
     print("Evaluadas: referencias de semanas y meses")
     save_tables(tables, output_dir, f"referencias_{fold.name}")
+    thresholds = {"horario": hourly_threshold(tables), "bloques": block_threshold(tables["bloques"])}
+    save_tables(thresholds, output_dir, f"umbral_{fold.name}")
     return tables
 
 

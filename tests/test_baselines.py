@@ -6,7 +6,7 @@ from src.evaluation.panel import Panel, build_panel
 from src.evaluation.runner import prepare
 from src.evaluation.splits import TEST, Fold, forecast_grid
 from src.features.calendar import hour_calendar
-from src.models.baselines import BASELINES, climatology, persistence, recent_days
+from src.models.baselines import BASELINES, climatology, hourly_threshold, persistence, recent_days
 from tests.conftest import hours_between
 
 FOLD = Fold("prueba", pd.Timestamp("2011-01-01"), pd.Timestamp("2011-12-31"),
@@ -100,6 +100,19 @@ def test_climatology_only_reads_the_fit_period(calendar_panel, grid):
 def test_baselines_return_one_matrix_per_grid(index_panel, grid):
     for name, forecast in BASELINES.items():
         assert forecast(index_panel, grid).shape == (2,) + grid.day.shape, name
+
+
+def test_hourly_threshold_takes_household_medians_of_the_mean_of_7_days():
+    index = pd.MultiIndex.from_product([["media_7_dias", "mediana_7_dias"], [1, 2]], names=["modelo", "dia"])
+    tables = {
+        "por_dia": pd.DataFrame({"mase_mediana": [0.8, 0.9, 0.7, 0.75], "sesgo_mediana": [0.1, -0.2, -11.0, -12.0],
+                                 "sesgo_total": [9.0, 9.0, 9.0, 9.0]}, index=index),
+        "energia_diaria": pd.DataFrame({"error_energia_mediana": [18.0, 22.0, 19.0, 24.0]}, index=index),
+    }
+    table = hourly_threshold(tables)
+    assert list(table.index) == [1, 2] and table.index.name == "dia"
+    assert list(table["mase"]) == [0.8, 0.9] and list(table["sesgo"]) == [0.1, -0.2]
+    assert list(table["error_energia"]) == [18.0, 22.0] and list(table["mase_mediana_7_dias"]) == [0.7, 0.75]
 
 
 def test_test_fold_needs_explicit_permission():

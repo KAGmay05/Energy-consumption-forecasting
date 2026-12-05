@@ -20,12 +20,13 @@ Diferencias entre lo que necesita el proyecto y lo que ofrecen los conjuntos de 
 | G12 | Un solo punto meteorológico para todos los clientes | Supuesto | Pequeña a escala horaria |
 | G13 | Tratamiento de la carga controlada (`CL`) | Preprocesamiento | 10–15 % de la demanda si se descarta |
 | G14 | 81 días de cliente ausentes en 2012-2013 | Datos | 0,07 % de ese año |
+| G15 | `CL` estimado en 570 días de cliente de 2013 | Datos | 0,5 % de las horas de 2012-2013 |
 
 ## Lo que *no* es una carencia
 
 Comprobado durante la selección de los datos, **a nivel de celda**: no hay valores ausentes dentro de ninguna fila, ni valores negativos, ni filas `NA` en `Row Quality`, ni valores atípicos preocupantes, ni censura en los datos de demanda (los clientes están conectados a la red, así que la demanda es latente y se observa completa).
 
-Hay una excepción **a nivel de fila**: 81 pares `(cliente, día)` faltan por completo en el archivo de 2012-2013 (véase G14). No son «valores ausentes» dentro de las filas, sino filas enteras que no aparecen. Afecta al 0,07 % de ese año y no requiere imputación.
+**A nivel de fila** sí faltan datos: 81 días de un cliente (G14) y las filas de `CL` de otros diez durante 570 días (G15).
 
 El conjunto de datos es inusualmente limpio. Las carencias siguientes se refieren a lo que no contiene, no a la calidad de los datos.
 
@@ -59,13 +60,15 @@ Los inversores reales consumen 20–50 W de forma continua mientras están encen
 
 ## G5 — Ausgrid no codifica el horario de verano
 
-Cada día está codificado como 48 medias horas nominales, sin importar las 46 o 50 que hay en realidad en los cambios de horario. Comprobado: las 48 columnas tienen el mismo número de valores no nulos, y los días de cambio tienen 48 valores no nulos. El UTC se reconstruye a partir de la fecha y las reglas de `Australia/Sydney`. En los dos días de cambio hay una ambigüedad de 30 min; se recomienda eliminar la hora duplicada al terminar el horario de verano, interpolar la hora que falta al empezar y documentar la decisión.
+Cada día está codificado como 48 medias horas nominales, sin importar las 46 o 50 que hay en realidad en los cambios de horario. Comprobado: las 48 columnas tienen el mismo número de valores no nulos, y los días de cambio tienen 48 valores no nulos. El UTC se reconstruye a partir de la fecha y las reglas de `Australia/Sydney`.
 
-**Magnitud:** si no se trata, hay un desfase sistemático de 1 h con ERA5 / Open-Meteo durante ~6 meses al año. Estropea la posición solar de pvlib, los retardos y la unión de la demanda con el clima. Debe tratarse.
+**Cómo se trata.** Lo hace `ausgrid.py`. Al empezar el horario de verano, los dos intervalos de 02:00 a 03:00 no existen y valen 0, así que se eliminan. Al terminar, esos dos intervalos suman las dos pasadas de esa hora, y cada valor se reparte a partes iguales entre ellas. El script comprueba que la energía total no cambie y que cada hora UTC tenga sus dos medias horas.
+
+**Magnitud:** si no se trata, hay un desfase sistemático de 1 h con ERA5 / Open-Meteo durante ~6 meses al año. Estropea la posición solar de pvlib, los retardos y la unión de la demanda con el clima.
 
 ## G6 — La columna `0:00` pertenece al día siguiente
 
-La última columna de media hora (`0:00`) representa el intervalo de 23:30 a 0:00 del día siguiente, no del mismo día. Al pasar de formato ancho a largo hay que asignarle la marca `fecha + 1 día, 00:00 hora local`.
+La última columna de media hora (`0:00`) representa el intervalo de 23:30 a 0:00 del día siguiente, no del mismo día. Al pasar de formato ancho a largo hay que asignarle la marca `fecha + 1 día, 00:00 hora local`, antes de pasar a UTC (G5).
 
 **Magnitud:** si se trata mal, queda un hueco de 30 min y un solapamiento de 30 min en cada cambio de día. Estropea la agregación por horas, los retardos y el remuestreo. Debe tratarse.
 
@@ -128,15 +131,12 @@ No son «valores ausentes» dentro de una fila (de esos no hay ninguno en todo e
 
 **Magnitud:** 0,07 % de un año en un archivo. Sin efecto apreciable en el entrenamiento del modelo ni en la estimación de la autonomía. Debe documentarse para que quien transforme los datos no confunda la ausencia con un error de lectura.
 
-**Interacción con otras carencias:** G14 no interactúa con G5 (horario de verano) ni con G6 (`0:00`); es una ausencia independiente, a nivel de fila. Aparece al final porque se descubrió después de la verificación principal.
+**Interacción con otras carencias:** G14 no interactúa con G5 (horario de verano) ni con G6 (`0:00`); es una ausencia independiente, a nivel de fila. Se descubrió después de la verificación principal.
 
----
+## G15 — `CL` estimado en 570 días de cliente de 2013
 
-## Notas transversales
+A los clientes 68, 95, 161, 187, 248, 272, 284, 289, 293 y 294 les faltan las filas de `CL` en un bloque de 45 a 65 días seguidos, 570 días de cliente en total, entre el 26 de enero y el 31 de marzo de 2013. Esos días sí tienen `GC` y `GG`. Los diez bloques terminan el mismo día, lo que apunta a un fallo del registro y no a que los hogares apagaran la carga (`notebooks/ausgrid_exploration.ipynb`).
 
-- **G5 (reconstrucción del horario de verano)** es, con diferencia, la fuente más probable de errores sutiles. Debe probarse en los dos días de cambio antes de que ningún modelo use los datos transformados; se recomienda un test de regresión que compruebe el número esperado de medias horas por año.
-- **G6 (nueva marca de `0:00`)** y **G5 (horario de verano)** interactúan: la nueva marca debe asignarse antes de la conversión a UTC; si no, el límite del día queda desplazado 30 min dos veces al año.
-- **G13 (inclusión de `CL`)** debe decidirse antes del EDA; si no, la referencia (*baseline*) se calcula sobre la serie de demanda equivocada.
-- **G14 (81 días de cliente ausentes)** debe tratarse al pasar de formato ancho a largo, no al imputar. No deben rellenarse.
-- **G1–G4 son pasos de modelado de la tarea 3**, no preparación de datos de la tarea 1. La tarea 1 termina con datos limpios y verificados; la simulación de la batería empieza cuando existen los pronósticos de demanda y de FV.
-- La serie de demanda es latente y completa a nivel de celda; **no hace falta imputar** en ningún momento. G14 es una ausencia de filas enteras, no un valor ausente.
+**Cómo se trata.** `ausgrid.py` copia el `CL` del mismo cliente en la misma fecha y la misma media hora del año anterior, y marca esas 13.680 horas con `cl_estimated`. Es la única energía imputada del conjunto. Esas horas sirven como historia, pero no como valor real al medir el error ([decisiones.md](../modelado/decisiones.md), sección 4).
+
+**Magnitud:** 0,5 % de las horas de 2012-2013. En ellas, el `CL` copiado es el 17 % de la demanda.

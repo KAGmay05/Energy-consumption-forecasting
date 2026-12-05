@@ -11,7 +11,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **El umbral es la media de 7 días.** Es la mejor referencia sin sesgo: MASE de 0,81 el día 1 a 0,90 el día 14 y error de la energía diaria del 18,4 al 22,8 %.
 - **La mediana de 7 días tiene menos MASE, pero subestima el consumo un 11,8 %.** Superarla en MASE no basta si es a costa del sesgo.
 - **Lo más difícil es el invierno, los fines de semana y los días de calor.** En los días de 30 °C o más, la media de 7 días subestima el consumo un 14,9 %.
-- **LightGBM, primera versión: pasa el umbral los 14 días.** MASE de 0,78 el día 1 y 0,86 el día 14, error de la energía diaria del 16,8 al 20,5 % y sesgo entre −0,3 % y +0,1 %. De noche también gana (0,777 frente a 0,788). Solo pierde en MASE los días de calor, aunque con mucho menos sesgo (sección 1.5).
+- **LightGBM, primera versión: pasa el umbral los 14 días.** MASE de 0,78 el día 1 y 0,86 el día 14, error de la energía diaria del 16,8 al 20,5 % y sesgo entre −0,3 % y +0,1 %. De noche también gana (0,777 frente a 0,788). Los días de calor empata en error de la energía diaria con mucho menos sesgo, y solo pierde en MASE horario (sección 1.5).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
 
 ## Estado
@@ -147,11 +147,11 @@ Se descartaron:
 | L2 con `log1p` | 0,754 | 0,813 | −8,7 % | −9,7 % | 0,80 |
 - **Deriva del nivel o reversión a la media distinta entre años, como causas del sesgo:** el consumo frente a la media de 7 días es plano en los dos años y la reversión es parecida.
 
+**Días de calor.** MASE de 0,88 frente a 0,82 de la media de 7 días, pero el mismo error de la energía diaria (21,5 % frente a 21,6 %) y un sesgo de +2,5 % frente a −14,9 %. Con calor el consumo de cada hora es muy asimétrico: la mayoría de los hogares apenas cambia y unos pocos se disparan, así que acertar la media cuesta error absoluto horario. L1, que predice la mediana, tiene un MASE de 0,77 esos días y subestima un 19 %. Ningún cambio en el modelo movió ese MASE: la respuesta del hogar como pendiente con contracción da 0,88, y la temperatura por zona no se probó porque los hogares de Sídney salen peor que los de fuera.
+
 **Pendiente.**
 
-- **Días de calor.** MASE de 0,88 frente a 0,82 de la media de 7 días. A cambio, el sesgo es de +2,5 % frente a −14,9 %: la media de 7 días no sabe que viene el calor y subestima el consumo, que es el error que da más autonomía de la real.
 - **Festivos y otoño.** Sesgo de −3,3 % y −4,0 %, parecido al de la media de 7 días (−6,8 % y −2,7 %).
-- **Tweedie con calor.** Es la única pérdida que acerca los días de calor a la media de 7 días. Si se consigue quitar su sesgo negativo, por ejemplo con otro peso, sería la siguiente variante que probar.
 
 ## 2. Semanas y meses
 

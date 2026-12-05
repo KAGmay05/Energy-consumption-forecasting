@@ -53,7 +53,7 @@ from src.evaluation.panel import load_panel
 from src.evaluation.runner import RESULTS_DIR, evaluate_forecast, prepare, save_tables
 from src.evaluation.segments import WEATHER_PATH
 from src.evaluation.splits import FOLDS, HISTORY_DAYS, HORIZON_DAYS, MAX_STEPS, Fold, forecast_grid, gather
-from src.features.calendar import LOCAL_TZ, hour_calendar, local_date
+from src.features.calendar import LOCAL_TZ, day_calendar, hour_calendar, hour_start_local, local_date
 from src.models.baselines import recent_hours, repeat_over_horizon
 
 COLD_C = 17.0
@@ -68,8 +68,12 @@ HISTORY_FEATURES = [*(f"lag_dia_{d}" for d in range(1, LAG_DAYS + 1)), "media_7_
 TEMPERATURE_HISTORY_FEATURES = ["temp_previa_7d", "dif_temp"]
 CL_FEATURES = ["cl_lag_dia_1", "cl_media_7_dias"]
 SENSITIVITY_FEATURES = ["sens_calor", "sens_frio"]
+SLOPE_FEATURES = ["pend_calor", "pend_calor_tarde", "pend_frio"]
+SENSITIVITY_METHODS = ("umbral", "pendiente")
 HOT_DAY_C = 28.0
 COLD_DAY_C = 13.0
+HEAT_BASE_C = 25.0
+AFTERNOON_HOURS = (15, 22)
 TARGETS = ("ratio", "ancla")
 
 
@@ -98,6 +102,7 @@ class Config:
     use_temperature_history: bool = True
     use_cl_history: bool = True
     use_climate_sensitivity: bool = True
+    sensitivity_method: str = "umbral"
     target: str = "ratio"
     weight_power: float = 1.0
     weight_by_customer: bool = True
@@ -109,6 +114,9 @@ class Config:
             raise ValueError(f"Objetivo desconocido: {self.target}. Opciones: {TARGETS}")
         if self.log_target and self.target != "ratio":
             raise ValueError("log_target solo se puede usar con target='ratio'")
+        if self.sensitivity_method not in SENSITIVITY_METHODS:
+            raise ValueError(f"Método de sensibilidad desconocido: {self.sensitivity_method}. "
+                             f"Opciones: {SENSITIVITY_METHODS}")
         if self.weight_power < 0:
             raise ValueError("weight_power no puede ser negativo")
 
@@ -117,7 +125,8 @@ class Config:
         calendar = [name for name in CALENDAR_FEATURES if self.use_season or name != "estacion"]
         extra = TEMPERATURE_HISTORY_FEATURES if self.use_temperature_history else []
         extra = [*extra, *CL_FEATURES] if self.use_cl_history else extra
-        extra = [*extra, *SENSITIVITY_FEATURES] if self.use_climate_sensitivity else extra
+        if self.use_climate_sensitivity:
+            extra = [*extra, *(SENSITIVITY_FEATURES if self.sensitivity_method == "umbral" else SLOPE_FEATURES)]
         extra = [*extra, "hogar"] if self.use_customer else extra
         return [*calendar, *WEATHER_FEATURES, *HISTORY_FEATURES, *extra]
 
@@ -256,13 +265,88 @@ def climate_sensitivity(panel, fold, weather):
             "sens_frio": daily[cold].mean().to_numpy() / base - 1}
 
 
+def shrink(estimates, standard_errors):
+    """Contracción empírica tipo Bayes hacia la mediana de los hogares.
+
+    Cada estimación se acerca a la mediana en proporción a su incertidumbre: con varianza entre hogares
+    tau², el peso propio es tau² / (tau² + se²). Un hogar con una pendiente muy incierta queda cerca de
+    la mediana; uno con mucha evidencia conserva la suya.
+    """
+    center = np.nanmedian(estimates)
+    # La mediana y no la media de se²: un solo hogar muy incierto no debe contraer a todos.
+    tau2 = max(np.nanvar(estimates) - np.nanmedian(standard_errors ** 2), 1e-9)
+    weight = tau2 / (tau2 + standard_errors ** 2)
+    return np.where(np.isfinite(estimates), center + weight * (estimates - center), center)
+
+
+def regression_slopes(y, design):
+    """Coeficientes y errores estándar de MCO para cada columna de y (días × hogares), sin los NaN."""
+    coefs = np.full((y.shape[1], design.shape[1]), np.nan)
+    errors = np.full_like(coefs, np.nan)
+    for j in range(y.shape[1]):
+        ok = np.isfinite(y[:, j])
+        X, target = design[ok], y[ok, j]
+        if ok.sum() <= design.shape[1] + 5:
+            continue
+        beta, *_ = np.linalg.lstsq(X, target, rcond=None)
+        residual = target - X @ beta
+        sigma2 = residual @ residual / (len(target) - X.shape[1])
+        covariance = sigma2 * np.linalg.pinv(X.T @ X)
+        coefs[j], errors[j] = beta, np.sqrt(np.diag(covariance))
+    return coefs, errors
+
+
+def climate_slopes(panel, fold, weather):
+    """Respuesta de cada hogar al calor y al frío como pendientes, con contracción: dict nombre -> (hogares,).
+
+    Con el consumo medio horario de cada día local del periodo de ajuste, dividido por la media del
+    hogar, se ajusta por hogar consumo = a + b_frío · grados de frío + b_calor · grados de calor +
+    c · no laborable. Los grados de calor son la máxima del día por encima de HEAT_BASE_C y los de
+    frío, la media por debajo de COLD_C. Usa todos los días, no solo los extremos, y el término de no
+    laborable evita que el fin de semana se confunda con el clima.
+    - pend_calor y pend_frio: las pendientes del día entero.
+    - pend_calor_tarde: la de calor con solo las horas de AFTERNOON_HOURS, cuando se usa el aire
+      acondicionado.
+    Cada pendiente se contrae hacia la mediana de los hogares según su error estándar (shrink).
+    """
+    fit = fold.fit_hours(panel.timestamps)
+    start = hour_start_local(panel.timestamps[fit])
+    dates = start.tz_localize(None).normalize()
+    hours = np.asarray(start.hour)
+    values = panel["demand_kwh"][:, fit]
+
+    def daily_mean(mask):
+        frame = pd.DataFrame(values[:, mask].T, index=dates[mask]).groupby(level=0).mean()
+        return frame / frame.mean()
+
+    whole = daily_mean(np.ones(len(hours), dtype=bool))
+    afternoon = daily_mean((hours >= AFTERNOON_HOURS[0]) & (hours < AFTERNOON_HOURS[1])).reindex(whole.index)
+
+    climate = weather[["temp_media_dia", "temp_max_dia"]]
+    climate = climate.groupby(np.asarray(local_date(climate.index.tz_localize("UTC")))).first().reindex(whole.index)
+    if climate.isna().any().any():
+        raise ValueError("Falta el clima de algún día del periodo de ajuste")
+    not_working = ~day_calendar(whole.index)["laborable"].to_numpy()
+    design = np.column_stack([np.ones(len(whole)),
+                              np.clip(COLD_C - climate["temp_media_dia"].to_numpy(), 0, None),
+                              np.clip(climate["temp_max_dia"].to_numpy() - HEAT_BASE_C, 0, None),
+                              not_working.astype(float)])
+
+    coefs, errors = regression_slopes(whole.to_numpy(), design)
+    coefs_pm, errors_pm = regression_slopes(afternoon.to_numpy(), design)
+    return {"pend_calor": shrink(coefs[:, 2], errors[:, 2]),
+            "pend_calor_tarde": shrink(coefs_pm[:, 2], errors_pm[:, 2]),
+            "pend_frio": shrink(coefs[:, 1], errors[:, 1])}
+
+
 def build_features(panel, grid, weather, config):
     """Matriz de variables (hogares, orígenes, MAX_STEPS, variables) y la escala (hogares, orígenes)."""
     history, scale = history_features(panel, grid, use_cl=config.use_cl_history)
     target = target_features(grid, weather)
     shape = (len(panel.customers), *grid.in_horizon.shape)
     if config.use_climate_sensitivity:
-        for name, values in climate_sensitivity(panel, grid.fold, weather).items():
+        sensitivity = climate_sensitivity if config.sensitivity_method == "umbral" else climate_slopes
+        for name, values in sensitivity(panel, grid.fold, weather).items():
             target[name] = values.astype("float32")[:, None, None]
     if config.use_customer:
         target["hogar"] = np.arange(len(panel.customers), dtype="float32")[:, None, None]

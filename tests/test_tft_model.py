@@ -5,7 +5,7 @@ import pytest
 
 from src.evaluation.splits import MAX_STEPS, Fold, forecast_grid
 from src.models import tft_model as tft
-from tests.conftest import GAP_DAY
+from conftest import GAP_DAY
 
 FOLD = Fold("prueba", pd.Timestamp("2011-06-01"), pd.Timestamp("2012-04-30"),
             pd.Timestamp("2012-05-01"), pd.Timestamp("2012-06-30"))

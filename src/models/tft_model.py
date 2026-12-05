@@ -20,16 +20,22 @@ Planteamiento
 - Entrenamiento: ventanas de los orígenes del periodo de ajuste del pliegue cuyas 337 horas de
   futuro caen dentro de ese periodo, con las últimas `val_days` reservadas para la parada temprana.
   Ninguna hora evaluada se ve al entrenar.
-- Salida: los cuantiles de Config.quantiles, ordenados para que no se crucen y sin valores negativos.
+- Salida: los cuantiles de Config.quantiles, ordenados para que no se crucen y sin valores negativos,
+  y su media (quantile_metrics.mean_from_quantiles). El pronóstico puntual que se compara con el umbral
+  de decisiones.md es la MEDIA, no la mediana: el consumo es asimétrico y la mediana subestima la energía
+  (en validación, −15 % frente a −1,2 %).
 
 Ejecutar como módulo (desde la raíz del proyecto):
 
     python -m src.models.tft_model --dry-run           # solo prepara las ventanas, sin entrenar
     python -m src.models.tft_model                      # entrena y evalúa en validación
     python -m src.models.tft_model --fold test --confirmo-test   # test: una sola vez
+    python -m src.models.tft_model --solo-evaluar       # reevalúa el .npz ya guardado, sin entrenar
+    python -m src.models.tft_model --checkpoint RUTA.ckpt   # reutiliza un modelo entrenado y pronostica de nuevo
 
-Guarda data/results/cuantiles_tft_<pliegue>.npz (contrato de comparar_cuantiles.py) y las tablas de
-métricas data/results/tft_<pliegue>_*.parquet.
+Guarda data/results/cuantiles_tft_<pliegue>.npz (contrato de comparar_cuantiles.py, con la media en el
+array extra "media") y las tablas de métricas data/results/tft_<pliegue>_*.parquet: las de cuantiles,
+y las de la media (media_*) y la mediana (mediana_*) como pronóstico puntual.
 """
 import argparse
 import dataclasses
@@ -42,7 +48,7 @@ import numpy as np
 import pandas as pd
 
 from src.evaluation.panel import load_panel
-from src.evaluation.quantile_metrics import QUANTILES, evaluate_quantile_forecast
+from src.evaluation.quantile_metrics import QUANTILES, evaluate_quantile_forecast, mean_from_quantiles
 from src.evaluation.runner import RESULTS_DIR, evaluate_forecast, prepare, save_tables
 from src.evaluation.segments import WEATHER_PATH
 from src.evaluation.splits import FOLDS, HISTORY_DAYS, MAX_STEPS, evaluable_pairs, forecast_grid, local_midnight_utc
@@ -82,6 +88,7 @@ class Config:
     ratio_clip: float = 20.0
     # Predicción
     predict_chunk: int = 2400
+    checkpoint: str = ""  # ruta de un .ckpt ya entrenado: se salta el entrenamiento
     # Sistema
     accelerator: str = "auto"
     num_workers: int = 0
@@ -342,7 +349,8 @@ def predict_ratio(model, dataset, config):
     """Cuantiles del cociente consumo/escala de cada ventana: (ventanas, MAX_STEPS, cuantiles)."""
     dataloader = dataset.to_dataloader(train=False, batch_size=config.batch_size * 4, num_workers=config.num_workers)
     result = model.predict(dataloader, mode="quantiles", return_index=True,
-                           trainer_kwargs={"accelerator": config.accelerator})
+                           trainer_kwargs={"accelerator": config.accelerator, "logger": False,
+                                           "enable_progress_bar": False, "enable_model_summary": False})
     output = getattr(result, "output", None)
     index = getattr(result, "index", None)
     if output is None:
@@ -412,17 +420,39 @@ def run(fold, config=None, allow_test=False, output_dir=RESULTS_DIR, dry_run=Fal
     training = make_dataset(train_frame, config)
     validation = make_dataset(val_frame, config, template=training)
     del train_frame, val_frame
-    model = train(training, validation, config, output_dir / name)
+    if config.checkpoint:
+        from pytorch_forecasting import TemporalFusionTransformer
+        model = TemporalFusionTransformer.load_from_checkpoint(config.checkpoint)
+        print(f"Modelo cargado de {config.checkpoint}; no se entrena")
+    else:
+        model = train(training, validation, config, output_dir / name)
 
     grid = forecast_grid(fold)
     y_q = forecast_quantiles(model, training, panel, features, fold, grid, config, max_groups=len(train_set[0]))
     output_dir.mkdir(parents=True, exist_ok=True)
-    np.savez(output_dir / f"cuantiles_{name}.npz", quantiles=np.asarray(config.quantiles), y_q=y_q)
+    tables, mean = evaluate_all(context, y_q, config.quantiles)
+    np.savez(output_dir / f"cuantiles_{name}.npz", quantiles=np.asarray(config.quantiles), y_q=y_q, media=mean)
     (output_dir / f"{name}_config.json").write_text(json.dumps(config.as_dict(), indent=2, default=str))
+    save_tables(tables, output_dir, name)
+    return tables
 
-    tables = evaluate_quantile_forecast(context, y_q, config.quantiles)
-    median = y_q[list(config.quantiles).index(0.5)]
-    tables.update({f"mediana_{key}": value for key, value in evaluate_forecast(context, median).items()})
+
+def evaluate_all(context, y_q, quantiles):
+    """Tablas de cuantiles y del pronóstico puntual (media y mediana). Devuelve (tablas, media)."""
+    tables = evaluate_quantile_forecast(context, y_q, quantiles)
+    mean = mean_from_quantiles(y_q, quantiles)
+    median = y_q[int(np.flatnonzero(np.isclose(quantiles, 0.5))[0])]
+    for label, forecast in (("media", mean), ("mediana", median)):
+        tables.update({f"{label}_{key}": value for key, value in evaluate_forecast(context, forecast).items()})
+    return tables, mean
+
+
+def evaluate_saved(fold, allow_test=False, output_dir=RESULTS_DIR):
+    """Reevalúa el .npz ya guardado de un pliegue, sin entrenar ni pronosticar de nuevo."""
+    output_dir = Path(output_dir)
+    name = f"tft_{fold.name}"
+    saved = np.load(output_dir / f"cuantiles_{name}.npz")
+    tables, _ = evaluate_all(prepare(fold, allow_test=allow_test), saved["y_q"], saved["quantiles"])
     save_tables(tables, output_dir, name)
     return tables
 
@@ -433,14 +463,23 @@ if __name__ == "__main__":
     parser.add_argument("--confirmo-test", action="store_true",
                         help="Necesario para evaluar en test, que se usa una sola vez (decisiones.md, sección 2)")
     parser.add_argument("--dry-run", action="store_true", help="Prepara las ventanas y sale, sin entrenar")
+    parser.add_argument("--solo-evaluar", action="store_true",
+                        help="Reevalúa el .npz ya guardado de este pliegue, sin entrenar ni pronosticar")
     for f in dataclasses.fields(Config):
         if f.name != "quantiles" and f.type in (int, float, str):
             parser.add_argument(f"--{f.name.replace('_', '-')}", type=f.type, default=f.default)
     args = vars(parser.parse_args())
     fold, test_ok, dry = FOLDS[args.pop("fold")], args.pop("confirmo_test"), args.pop("dry_run")
-    tables = run(fold, Config(**args), allow_test=test_ok, dry_run=dry)
+    if args.pop("solo_evaluar"):
+        tables = evaluate_saved(fold, allow_test=test_ok)
+    else:
+        tables = run(fold, Config(**args), allow_test=test_ok, dry_run=dry)
     if tables is not None:
         pd.set_option("display.width", 200)
         print("\nResumen de cuantiles:\n", tables["resumen"].round(3).to_string(index=False))
         print("\nCobertura de los intervalos:\n", tables["intervalos"].round(2).to_string())
-        print("\nPunto (mediana), MASE por día:\n", tables["mediana_por_dia"]["mase_mediana"].round(3).to_string())
+        for label in ("media", "mediana"):
+            print(f"\nPunto ({label}) por día:\n",
+                  tables[f"{label}_por_dia"][["mase_mediana", "sesgo_total"]].round(3).to_string())
+            print(f"\nPunto ({label}), energía diaria:\n",
+                  tables[f"{label}_energia_diaria"][["error_energia_mediana", "sesgo_energia_total"]].round(2).to_string())

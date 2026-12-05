@@ -136,6 +136,8 @@ def test_invalid_config():
         Config(weight_power=-1)
     with pytest.raises(ValueError):
         Config(target="ancla", log_target=True)
+    with pytest.raises(ValueError):
+        Config(sensitivity_method="otro")
 
 
 def test_cl_history_features(weather):
@@ -222,3 +224,34 @@ def test_save_and_load_forecast(panel, tmp_path):
     assert np.array_equal(data["target_utc"], grid.target_utc)
     assert np.array_equal(data["day"], grid.day)
     assert (data["origins"] == grid.origins.tz_convert(None).to_numpy()).all()
+
+
+def test_shrink_pulls_uncertain_estimates_to_median():
+    from src.models.lightgbm_model import shrink
+
+    estimates = np.array([0.1, 0.2, 0.3, 2.0])
+    errors = np.array([0.01, 0.01, 0.01, 10.0])
+    shrunk = shrink(estimates, errors)
+    assert shrunk[:3] == pytest.approx(estimates[:3], abs=0.01)
+    assert abs(shrunk[3] - np.median(estimates)) < 0.05
+
+
+def test_climate_slopes_recover_heat_response():
+    """Un hogar que sube un 5 % por grado por encima de 25 °C tiene pend_calor cercana a 0,05; otro, cercana a 0."""
+    from src.models.lightgbm_model import climate_slopes
+
+    stamps = hours_between(pd.Timestamp("2011-01-01"), pd.Timestamp("2011-06-15"))
+    days = local_date(stamps)
+    unique_days = pd.unique(days)
+    day_max = pd.Series(np.random.default_rng(4).uniform(15, 40, len(unique_days)), index=unique_days)
+    temperature = pd.Series(day_max.reindex(days).to_numpy(), index=stamps)
+    climate = weather_features(temperature)
+    heat = np.clip(climate["temp_max_dia"].to_numpy() - 25, 0, None)
+    frames = [pd.DataFrame({"customer": c, "timestamp_utc": stamps, "demand_kwh": 1.0 + slope * heat})
+              for c, slope in ((1, 0.05), (2, 0.0), (3, 0.02))]
+    panel = build_panel(pd.concat(frames), ["demand_kwh"])
+    slopes = climate_slopes(panel, FOLD, climate)
+    # Pendiente sobre el consumo dividido por su media: la del hogar 1 queda algo por debajo de 0,05.
+    assert slopes["pend_calor"][0] > 2 * slopes["pend_calor"][2] > 0
+    assert slopes["pend_calor"][1] == pytest.approx(0.0, abs=0.005)
+    assert np.allclose(slopes["pend_frio"], 0.0, atol=0.005)

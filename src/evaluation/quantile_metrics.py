@@ -216,6 +216,38 @@ def evaluate_quantiles(y_true, y_q, mask, grid, scale, quantiles=QUANTILES, inte
     return tables
 
 
+def mean_from_quantiles(y_q, quantiles, right_tail="exponencial"):
+    """Pronóstico puntual de la media a partir de los cuantiles: ∫ Q(τ) dτ entre 0 y 1.
+
+    La mediana de un consumo asimétrico queda por debajo de la media (en validación, un 15 % menos
+    de energía), y es la media lo que se compara con el umbral de decisiones.md y lo que suma la
+    batería. y_q tiene forma (cuantiles, ...) y el resultado, la forma de y_q[0].
+
+    - Entre el primer y el último cuantil, regla del trapecio.
+    - Cola izquierda (τ < τ_primero): valores repartidos de forma uniforme entre
+      max(q_primero − (q_segundo − q_primero), 0) y q_primero.
+    - Cola derecha (τ > τ_último): con "exponencial", el exceso sobre el último cuantil decae de forma
+      exponencial, con la tasa que dan los dos últimos cuantiles; con "simple", el exceso medio es
+      igual a la distancia entre los dos últimos cuantiles.
+
+    Es una aproximación: con distribuciones gamma y lognormal parecidas a las del consumo, el error
+    de la media es de unos ±3 % (tests/test_quantile_metrics.py). Un NaN en cualquier cuantil da NaN.
+    """
+    tau = np.asarray(quantiles, dtype="float64")
+    if len(tau) < 3 or y_q.shape[0] != len(tau):
+        raise ValueError(f"Hacen falta al menos 3 cuantiles y y_q de forma (cuantiles, ...): {y_q.shape}")
+    if right_tail not in ("exponencial", "simple"):
+        raise ValueError(f"Cola derecha desconocida: {right_tail}")
+    mean = np.zeros(y_q.shape[1:], dtype="float32")
+    for i in range(len(tau) - 1):  # un cuantil cada vez: evita copias de todo el array
+        mean += float(0.5 * (tau[i + 1] - tau[i])) * (y_q[i] + y_q[i + 1])
+    mean += float(tau[0]) * np.maximum(y_q[0] - 0.5 * (y_q[1] - y_q[0]), 0.0)
+    gap = y_q[-1] - y_q[-2]
+    excess = gap / float(np.log((1 - tau[-2]) / (1 - tau[-1]))) if right_tail == "exponencial" else gap
+    mean += float(1 - tau[-1]) * (y_q[-1] + excess)
+    return mean
+
+
 def evaluate_quantile_forecast(context, y_q, quantiles=QUANTILES, intervals=INTERVALS):
     """evaluate_quantiles con un EvaluationContext de runner.prepare."""
     return evaluate_quantiles(context.y_true, y_q, context.mask, context.grid, context.scale,

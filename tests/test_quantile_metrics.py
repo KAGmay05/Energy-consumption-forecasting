@@ -6,7 +6,7 @@ import pytest
 
 from src.evaluation import cqr
 from src.evaluation.quantile_metrics import (INTERVALS, QUANTILES, evaluate_quantiles, interval_label,
-                                             household_quantile_sums)
+                                             household_quantile_sums, mean_from_quantiles)
 
 QUANTILES_3 = (0.1, 0.5, 0.9)
 INTERVALS_3 = ((0.1, 0.9),)
@@ -141,3 +141,36 @@ def test_cqr_leaves_out_of_horizon_untouched():
     out = cqr.apply(y_q, day, np.ones(1), corrections, QUANTILES, INTERVALS)
     np.testing.assert_array_equal(out[:, :, :, 2:], y_q[:, :, :, 2:])
     assert (out[0, :, :, :2] <= y_q[0, :, :, :2]).all() and (out[-1, :, :, :2] >= y_q[-1, :, :, :2]).all()
+
+
+# ── Media a partir de los cuantiles ───────────────────────────────────
+
+
+@pytest.mark.parametrize("right_tail", ["exponencial", "simple"])
+@pytest.mark.parametrize("name,dist", [("gamma 4", "gamma:4"), ("gamma 1,5", "gamma:1.5"), ("gamma 0,8", "gamma:0.8"),
+                                       ("lognormal 0,8", "lognorm:0.8"), ("lognormal 1,2", "lognorm:1.2")])
+def test_mean_from_quantiles_is_close_to_the_true_mean(name, dist, right_tail):
+    scipy_stats = pytest.importorskip("scipy.stats")
+    family, parameter = dist.split(":")
+    distribution = getattr(scipy_stats, family)(float(parameter))
+    y_q = np.array([distribution.ppf(t) for t in QUANTILES], dtype="float32")[:, None]
+    estimate = mean_from_quantiles(y_q, QUANTILES, right_tail)
+    assert estimate[0] == pytest.approx(distribution.mean(), rel=0.06)
+
+
+def test_mean_from_quantiles_is_above_the_median_for_skewed_data_and_scales_linearly():
+    y_q = np.array([[0.2], [0.3], [0.5], [0.8], [1.2], [2.0], [2.6]], dtype="float32")  # asimétrica a la derecha
+    mean = mean_from_quantiles(y_q, QUANTILES)
+    assert mean[0] > y_q[3, 0]
+    np.testing.assert_allclose(mean_from_quantiles(3 * y_q, QUANTILES), 3 * mean, rtol=1e-5)
+
+
+def test_mean_from_quantiles_keeps_shape_and_nan_and_validates():
+    y_q = np.sort(np.random.default_rng(0).random((len(QUANTILES), 2, 3, 4)).astype("float32"), axis=0)
+    y_q[:, 0, 0, 0] = np.nan
+    mean = mean_from_quantiles(y_q, QUANTILES)
+    assert mean.shape == (2, 3, 4) and np.isnan(mean[0, 0, 0]) and np.isfinite(mean[1]).all()
+    with pytest.raises(ValueError, match="cola derecha|Cola derecha"):
+        mean_from_quantiles(y_q, QUANTILES, "otra")
+    with pytest.raises(ValueError):
+        mean_from_quantiles(y_q[:2], QUANTILES[:2])

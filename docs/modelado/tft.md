@@ -14,6 +14,7 @@ Este documento recoge cómo se entrena el Temporal Fusion Transformer, cómo se 
 - **Pérdida.** `QuantileLoss` con los cuantiles de `quantile_metrics.QUANTILES`: 0,05, 0,1, 0,25, 0,5, 0,75, 0,9 y 0,95. Los tres intervalos que forman son del 90, 80 y 50 %.
 - **Entrenamiento.** Muestra aleatoria de 40 ventanas por hogar de los orígenes del periodo de ajuste cuyo futuro cae dentro de él. Los últimos 42 días del periodo se reservan para la parada temprana (sin reentrenar después, a diferencia de LightGBM). Ninguna hora evaluada se ve al entrenar.
 - **Salida.** Los cuantiles en kWh, ordenados para que no se crucen y sin valores negativos.
+- **Pronóstico puntual: la media, no la mediana.** En validación, la mediana del TFT subestimaba la energía un 15 % (el consumo es asimétrico: la mediana queda por debajo de la media) y su error de energía diaria era peor que el umbral. La media que implican los cuantiles (`quantile_metrics.mean_from_quantiles`, integral de los cuantiles con cola derecha exponencial) da un sesgo del −1,2 % y un error de energía diaria del 17,0 % el día 1 al 20,5 % el día 14, frente al 18,4 % y 22,8 % del umbral. Es una aproximación (error de ±3 % con distribuciones gamma y lognormales de prueba). Las tablas `media_*` y `mediana_*` de `data/results/` tienen las dos.
 
 Los hiperparámetros de `Config` son una propuesta inicial, **por decidir con validación**. Solo se tocan mirando validación; el test se ejecuta una vez.
 

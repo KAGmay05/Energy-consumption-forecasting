@@ -8,7 +8,7 @@ Diferencias entre lo que necesita el proyecto y lo que ofrecen los conjuntos de 
 |---|---|---|---|
 | G1 | Los datos no incluyen batería | Simulación (tarea 3) | Estructural |
 | G2 | Censura por agotamiento de la batería | Simulación (tarea 3) | Estructural |
-| G3 | Referencia del potencial FV | Interpretación | Pequeña |
+| G3 | Referencia del potencial FV | Interpretación | Pequeña (cuantificada en generacion.md) |
 | G4 | Consumo propio del inversor | Simulación (tarea 3) | ~5–10 % de la energía diaria |
 | G5 | Ausgrid no codifica el horario de verano | Preprocesamiento | Desfase de 1 h, ~6 meses al año |
 | G6 | La columna `0:00` pertenece al día siguiente | Preprocesamiento | Desplazamiento de 30 min si se trata mal |
@@ -21,6 +21,8 @@ Diferencias entre lo que necesita el proyecto y lo que ofrecen los conjuntos de 
 | G13 | Tratamiento de la carga controlada (`CL`) | Preprocesamiento | 10–15 % de la demanda si se descarta |
 | G14 | 81 días de cliente ausentes en 2012-2013 | Datos | 0,07 % de ese año |
 | G15 | `CL` estimado en 570 días de cliente de 2013 | Datos | 0,5 % de las horas de 2012-2013 |
+| G16 | Orientación, inclinación y pérdidas de cada instalación | Supuesto | −16 % a +30 % entre hogares sin calibrar |
+| G17 | Averías y cambios de capacidad en GG | Datos | 2,03 % de las horas de GG, 60 hogares |
 
 ## Lo que *no* es una carencia
 
@@ -50,7 +52,9 @@ En un sistema aislado real, cuando la batería llega a su límite inferior, la c
 
 La `GG` (generación bruta) de Ausgrid se mide con un contador bruto que registra toda la producción FV con independencia de la carga. Como el sistema está conectado a la red y el excedente se exporta, no hay recorte por batería llena, así que `GG` está muy cerca de la generación potencial. `GG` se usa como referencia para validar pvlib en días despejados. En la simulación del sistema aislado, la entrada FV es la salida de pvlib; el modelo de batería decide cuánta se usa realmente.
 
-**Magnitud:** pequeña (recorte del inversor, suciedad, errores de medida). Debe cuantificarse en días despejados.
+**Cómo se usó.** La validación ([generacion.md](../modelado/generacion.md#5-validación)) compara con GG solo en días despejados según ERA5, no según GG, para no razonar en círculo. Excluye las horas de `gg_unreliable` y los meses anómalos (G16). No se sabe si GG es AC o DC; el factor por hogar lo absorbe (G15).
+
+**Magnitud:** cuantificada. En días despejados de 2012 y 2013, la FV calibrada queda con un sesgo mediano de −2,4 % y −2,3 % respecto a GG. Sin calibrar, el sesgo entre hogares va de −16 % a +30 % (percentiles 10 y 90).
 
 ## G4 — Consumo propio del inversor
 
@@ -140,3 +144,24 @@ A los clientes 68, 95, 161, 187, 248, 272, 284, 289, 293 y 294 les faltan las fi
 **Cómo se trata.** `ausgrid.py` copia el `CL` del mismo cliente en la misma fecha y la misma media hora del año anterior, y marca esas 13.680 horas con `cl_estimated`. Es la única energía imputada del conjunto. Esas horas sirven como historia, pero no como valor real al medir el error ([decisiones.md](../modelado/decisiones.md), sección 4).
 
 **Magnitud:** 0,5 % de las horas de 2012-2013. En ellas, el `CL` copiado es el 17 % de la demanda.
+
+---
+
+## G16 — Orientación, inclinación y pérdidas de cada instalación
+
+Ausgrid da la capacidad instalada (`generator_capacity_kwp`) de cada hogar, pero no la orientación, la inclinación, el sombreado ni las pérdidas. Todos los hogares comparten los mismos parámetros en pvlib. Con los valores a priori (norte, 30°, 14 % de pérdidas), la FV sobreestimaba un 8 % y el sesgo en días despejados iba de −7 % en verano a +27 % en invierno. Se trata en dos pasos:
+
+1. Una inclinación efectiva de 10°, elegida con una sensibilidad sobre 2010-11, que absorbe la mezcla de tejados, orientaciones y sombras.
+2. Un factor por hogar, estimado con GG de 2010-11 y aplicado a 2011-2013 (matriz calibrada). La matriz física, que no usa GG, se conserva.
+
+Además, 15 hogares tienen GG por encima de 1,2 veces su capacidad declarada (`gg_unreliable` en todas sus filas). Esa capacidad parece menor que la real, y a esos hogares no se les estima factor.
+
+**Magnitud:** en días despejados, sin calibrar el sesgo de la energía diaria va de −16 % a +30 % entre hogares (percentiles 10 y 90), y con el factor de −9 % a +8 %. En todos los días baja de −11 % a +25 % a −3 % a +5 %. Quedan sin corregir la forma estacional de cada hogar y el perfil horario: la FV queda un 6–8 % por debajo de GG al mediodía.
+
+## G17 — Averías y cambios de capacidad en GG
+
+`gg_unreliable` marca los hogares con GG por encima de 1,2 veces la capacidad y 131 días desplazados, pero no las averías (GG a cero durante meses) ni los cambios de capacidad. Ejemplos: el hogar 92 tiene la GG a cero de septiembre de 2011 a diciembre de 2012; el 138, de junio a octubre de 2012; el 75 pasa en noviembre de 2010 de producir una cuarta parte de lo esperado a producir lo esperado, lo que indica una ampliación. Estos meses falsean el factor por hogar y el sesgo de validación.
+
+Se excluyen los meses en que el cociente mensual GG / FV física de un hogar baja de la mitad o sube del doble de su mediana. Para el factor, la mediana usa solo 2010-11. La regla no ve los cambios que no llegan a ese umbral ni los posteriores a 2010-11 que dejan el cociente dentro de rango.
+
+**Magnitud:** el 2,03 % de las horas de GG, en 60 hogares. Sin la regla, el hogar 92 salía con +298 % de sesgo en 2012-13 y los hogares 53, 75 y 99 con factores de 0,72 a 0,82 en lugar de ~1,0 a 1,1.

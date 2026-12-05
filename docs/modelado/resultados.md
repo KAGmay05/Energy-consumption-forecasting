@@ -17,8 +17,8 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 
 | Modelo | Validación | Test | Cuaderno |
 |---|---|---|---|
-| Referencias horarias | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/baselines.ipynb) |
-| Referencias de semanas y meses | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/baselines.ipynb), sección 4 |
+| Referencias horarias | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/models/baselines.ipynb) |
+| Referencias de semanas y meses | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/models/baselines.ipynb), sección 4 |
 | LightGBM | Pendiente | Pendiente | |
 | LSTM | Pendiente | Pendiente | |
 | TFT | Pendiente | Pendiente | |

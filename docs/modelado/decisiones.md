@@ -2,7 +2,7 @@
 
 Equipo 3 · Noviembre de 2026
 
-Este documento fija cómo se evalúan los modelos de consumo y responde a las preguntas abiertas que deja el análisis exploratorio, `notebooks/forecasting_eda.ipynb`. Cuando se cita una sección sin más, es de ese cuaderno. Las limitaciones de los datos (G1 a G14) están en `docs/data/gaps.md`.
+Este documento fija cómo se evalúan los modelos de consumo y responde a las preguntas abiertas que deja el análisis exploratorio, `notebooks/models/forecasting_eda.ipynb`. Cuando se cita una sección sin más, es de ese cuaderno. Las limitaciones de los datos (G1 a G14) están en `docs/data/gaps.md`.
 
 Unas decisiones se toman ya porque las necesitan los modelos de referencia. Otras solo afectan a LightGBM y quedan con una propuesta inicial que se confirmará al entrenarlo. La tabla de la sección 9 indica cuál es cada una.
 
@@ -14,7 +14,7 @@ Unas decisiones se toman ya porque las necesitan los modelos de referencia. Otra
 - **Paso *h*.** Horas reales desde el origen: *h* = 1 es la hora de 00:00 a 01:00 del día *d0*.
 - **Día de horizonte *k*.** Fecha local de la hora pronosticada menos *d0*, más 1. Va de 1 a 14, y es la unidad en que se dará la respuesta final (horas de suministro por día).
 
-El modelo horario cubre estos 14 días. Las preguntas a semanas y meses se responden con la energía de periodos de 7 y 28 días, con un modelo aparte y su propio umbral (sección 8). Las referencias apoyan el corte en los 14 días: a esa distancia, el consumo de la última semana todavía da menos error que la climatología (`notebooks/baselines.ipynb`, sección 1).
+El modelo horario cubre estos 14 días. Las preguntas a semanas y meses se responden con la energía de periodos de 7 y 28 días, con un modelo aparte y su propio umbral (sección 8). Las referencias apoyan el corte en los 14 días: a esa distancia, el consumo de la última semana todavía da menos error que la climatología (`notebooks/models/baselines.ipynb`, sección 1).
 
 ## 2. Pliegues
 
@@ -49,7 +49,7 @@ Las métricas se calculan **para cada hogar** y se resumen después entre los 30
 
 ### El umbral de las referencias
 
-El umbral se da para cada día de horizonte *k* con dos referencias del pliegue de validación. Las cifras completas están en `notebooks/baselines.ipynb` (sección 5) y en `data/results/umbral_validacion_horario.parquet`.
+El umbral se da para cada día de horizonte *k* con dos referencias del pliegue de validación. Las cifras completas están en `notebooks/models/baselines.ipynb` (sección 5) y en `data/results/umbral_validacion_horario.parquet`.
 
 - **Umbral principal: la media de 7 días**, la mejor referencia sin sesgo. Un modelo aporta en el día *k* si su MASE es menor que el de la media de 7 días y su sesgo y su error de energía diaria no son peores.
 - **Referencia del MAE: la mediana de 7 días.** Tiene menos MASE, pero subestima el consumo un 11,8 %, porque predice la mediana (pregunta 3). Superarla en MASE no basta si es a costa del sesgo.
@@ -65,7 +65,7 @@ El sesgo de la media de 7 días es prácticamente nulo: menos de un 0,2 % en tod
 ## 4. Qué horas se evalúan
 
 - **Hueco del hogar 2.** Le faltan los días del 12 de octubre al 31 de diciembre de 2012 (G14). Un par hogar-origen se evalúa solo si los 28 días anteriores al origen y los 14 del horizonte están completos. Veintiocho días es la historia más larga que se prevé usar (la normalización de la pregunta 5), así que todos los modelos se evalúan sobre las mismas horas. Quedan fuera 122 orígenes del hogar 2 en test, del 29 de septiembre de 2012 al 28 de enero de 2013. En validación no se excluye nada.
-- **`CL` estimado.** Hay 570 días completos (13.680 horas) de 10 hogares, entre el 26 de enero y el 31 de marzo de 2013, en los que el `CL` se copió del año anterior. Esas horas no se usan como valor real al medir el error, ni sus días en el error de energía diaria. Sí se pueden usar como historia para pronosticar, como indica `notebooks/final_dataset.ipynb`.
+- **`CL` estimado.** Hay 570 días completos (13.680 horas) de 10 hogares, entre el 26 de enero y el 31 de marzo de 2013, en los que el `CL` se copió del año anterior. Esas horas no se usan como valor real al medir el error, ni sus días en el error de energía diaria. Sí se pueden usar como historia para pronosticar, como indica `notebooks/preprocessing/final_dataset.ipynb`.
 - **Casas vacías.** Se evalúan como cualquier otro día: un sistema real también tendrá periodos de casa vacía. Se informan además como segmento (sección 5).
 
 ## 5. Segmentos

@@ -14,7 +14,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 
 1. Leer el [Plan](Plan.md): qué se va a hacer y en qué orden.
 2. [Preparar los datos](#cómo-preparar-los-datos).
-3. Ver con qué datos se trabaja, en [final_dataset.ipynb](notebooks/final_dataset.ipynb).
+3. Ver con qué datos se trabaja, en [final_dataset.ipynb](notebooks/preprocessing/final_dataset.ipynb).
 4. Leer las reglas comunes de los modelos, en [decisiones.md](docs/modelado/decisiones.md).
 5. Mirar qué hay que superar, en [resultados.md](docs/modelado/resultados.md).
 
@@ -34,18 +34,23 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 
 | | Cuaderno | Contenido |
 |---|---|---|
-| Datos | [weather_exploration.ipynb](notebooks/weather_exploration.ipynb) | Revisión de ERA5 y justificación de los cambios de `weather.py` |
-| Datos | [ausgrid_exploration.ipynb](notebooks/ausgrid_exploration.ipynb) | Revisión de Ausgrid y justificación de los cambios de `ausgrid.py` |
-| Datos | [final_dataset.ipynb](notebooks/final_dataset.ipynb) | Descripción del conjunto final: filas, columnas, marcas de calidad y notas de uso |
-| Modelado | [forecasting_eda.ipynb](notebooks/forecasting_eda.ipynb) | Análisis exploratorio para el pronóstico de la demanda (solo 2010-2011 y 2011-2012; 2012-2013 se reserva para el test): calendario, distribución del consumo, diferencias entre hogares, estacionalidades, dependencia temporal y relación con el clima. Sus preguntas abiertas se responden en [decisiones.md](docs/modelado/decisiones.md), sección 9 |
-| Modelado | [baselines.ipynb](notebooks/baselines.ipynb) | Modelos de referencia y umbral de medición |
+| Datos | [weather_exploration.ipynb](notebooks/preprocessing/weather_exploration.ipynb) | Revisión de ERA5 y justificación de los cambios de `weather.py` |
+| Datos | [ausgrid_exploration.ipynb](notebooks/preprocessing/ausgrid_exploration.ipynb) | Revisión de Ausgrid y justificación de los cambios de `ausgrid.py` |
+| Datos | [final_dataset.ipynb](notebooks/preprocessing/final_dataset.ipynb) | Descripción del conjunto final: filas, columnas, marcas de calidad y notas de uso |
+| Modelado | [forecasting_eda.ipynb](notebooks/models/forecasting_eda.ipynb) | Análisis exploratorio para el pronóstico de la demanda (solo 2010-2011 y 2011-2012; 2012-2013 se reserva para el test): calendario, distribución del consumo, diferencias entre hogares, estacionalidades, dependencia temporal y relación con el clima. Sus preguntas abiertas se responden en [decisiones.md](docs/modelado/decisiones.md), sección 9 |
+| Modelado | [baselines.ipynb](notebooks/models/baselines.ipynb) | Modelos de referencia y umbral de medición |
+| Simulación | [battery_parameters.ipynb](notebooks/simulation/battery_parameters.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
+| Simulación | [battery_simulation_walkthrough.ipynb](notebooks/simulation/battery_simulation_walkthrough.ipynb) | Recorrido de la simulación con tres casas y cinco días de invierno: tamaños, batería hora a hora y resumen diario |
 
 ### Las carpetas
 
 ```
 docs/data/           Documentación de los datos
 docs/modelado/       Decisiones y resultados de los modelos
-notebooks/           Análisis
+notebooks/           Análisis, con una subcarpeta por cada carpeta de src/:
+  preprocessing/     Revisión de los datos y descripción del conjunto final
+  models/            Pronóstico del consumo
+  simulation/        Simulación de la batería
 src/preprocessing/   Preparación de los datos
 src/features/        Calendario y marcas
 src/evaluation/      Pliegues, métricas y segmentos
@@ -60,11 +65,11 @@ data/                Datos y resultados. No se suben a git
 
 | Qué | Dónde |
 |---|---|
-| Un modelo de consumo | Código en `src/models/`, pruebas en `tests/`, cuaderno `notebooks/modelo_<nombre>.ipynb` y sus cifras en [resultados.md](docs/modelado/resultados.md#3-cómo-añadir-un-modelo) |
+| Un modelo de consumo | Código en `src/models/`, pruebas en `tests/`, cuaderno `notebooks/models/modelo_<nombre>.ipynb` y sus cifras en [resultados.md](docs/modelado/resultados.md#3-cómo-añadir-un-modelo) |
 | Variables que usan varios modelos | `src/features/` |
 | Una decisión que afecta a varios modelos | [decisiones.md](docs/modelado/decisiones.md). Si solo afecta a uno, en su cuaderno |
-| La generación FV | `src/generation/`, `notebooks/generacion_<nombre>.ipynb` y `docs/modelado/generacion.md` |
-| La batería y Monte Carlo | `src/simulation/`, `notebooks/simulacion_<nombre>.ipynb` y `docs/modelado/simulacion.md` |
+| La generación FV | `src/generation/`, `notebooks/generation/generacion_<nombre>.ipynb` y `docs/modelado/generacion.md` |
+| La batería y Monte Carlo | `src/simulation/`, `notebooks/simulation/<nombre>.ipynb` y `docs/modelado/simulacion.md` |
 | Un archivo de datos | [MANIFEST.md](docs/data/MANIFEST.md) |
 | Una carencia de los datos | [gaps.md](docs/data/gaps.md), con el número siguiente (G15, G16...) |
 
@@ -148,7 +153,7 @@ Las referencias se evalúan en el pliegue de validación con:
 python -m src.models.baselines
 ```
 
-Tarda unos minutos y guarda las tablas en `data/results/referencias_validacion_*.parquet`. El cuaderno [baselines.ipynb](notebooks/baselines.ipynb) las lee y fija el **umbral de medición**: el error que tiene que mejorar cada modelo, por día de horizonte hasta 14 días y, para semanas y meses, según la antelación. Las cifras están en [resultados.md](docs/modelado/resultados.md). El test se usa una sola vez por modelo, así que solo se evalúa si se pide de forma explícita: `--fold test --confirmo-test`.
+Tarda unos minutos y guarda las tablas en `data/results/referencias_validacion_*.parquet`. El cuaderno [baselines.ipynb](notebooks/models/baselines.ipynb) las lee y fija el **umbral de medición**: el error que tiene que mejorar cada modelo, por día de horizonte hasta 14 días y, para semanas y meses, según la antelación. Las cifras están en [resultados.md](docs/modelado/resultados.md). El test se usa una sola vez por modelo, así que solo se evalúa si se pide de forma explícita: `--fold test --confirmo-test`.
 
 Cualquier otro modelo se evalúa entregando sus pronósticos como una matriz `y_pred` de forma (hogares, orígenes, 337), alineada con el `ForecastGrid` del pliegue:
 

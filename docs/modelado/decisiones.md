@@ -2,7 +2,7 @@
 
 Equipo 3 · Noviembre de 2026
 
-Este documento fija cómo se evalúan los modelos de consumo y responde a las preguntas abiertas que deja el análisis exploratorio, `notebooks/forecasting_eda.ipynb` (EDA). Las limitaciones de los datos (G1 a G15) están en `docs/data/gaps.md`.
+Este documento fija cómo se evalúan los modelos de consumo y responde a las preguntas abiertas que deja el análisis exploratorio, `notebooks/forecasting_eda.ipynb` (EDA). Las limitaciones de los datos (G1 a G17) están en `docs/data/gaps.md`.
 
 Unas decisiones se toman ya porque las necesitan los modelos de referencia. Otras solo afectan a LightGBM: las preguntas 2, 3, 4, 5, 10 y 11 se han confirmado o cambiado con la primera versión de LightGBM en el pliegue de validación. La §9 indica cuáles son y las cifras están en [resultados.md](resultados.md), sección 1.5.
 

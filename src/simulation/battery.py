@@ -2,7 +2,7 @@
 
 Convierte el consumo y la generación de cada hogar en la evolución de la energía guardada, la
 energía no servida y la generación recortada (estado del arte, sección 5.4). Los parámetros se
-eligieron en notebooks/simulation/battery_parameters.ipynb.
+eligieron en notebooks/simulation/simulacion_parametros.ipynb.
 
 Los hogares de Ausgrid no tienen batería (G1) y sus paneles cubren solo una parte del consumo, así
 que cada hogar se simula como si estuviera diseñado para vivir aislado:
@@ -22,7 +22,7 @@ from src.features.calendar import local_date
 
 @dataclass(frozen=True)
 class BatteryConfig:
-    """Parámetros de escenario de la batería y del dimensionado (battery_parameters.ipynb, sección 6)."""
+    """Parámetros de escenario de la batería y del dimensionado (simulacion_parametros.ipynb, sección 6)."""
     pv_factor: float | None = 2.0      # None conserva la generación sin escalar
     battery_days: float = 2.0          # capacidad útil = battery_days × consumo diario medio
     depth_of_discharge: float = 0.8    # fracción de la capacidad nominal que se puede usar

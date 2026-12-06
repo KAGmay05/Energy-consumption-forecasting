@@ -4,7 +4,7 @@ Es la simulación con la que se comparan los pronósticos (métrica de cadena, s
 consumo medido (demand_kwh) y generación de pvlib, la matriz calibrada de src/generation/matrix.py.
 Cada pliegue se dimensiona solo con su periodo de ajuste. La simulación recorre todas las horas
 desde julio de 2010 con la batería llena al empezar, y los resultados se resumen para el periodo
-evaluado. Los parámetros son los de REAL_DATA_CONFIG (notebooks/simulation/battery_parameters.ipynb).
+evaluado. Los parámetros son los de REAL_DATA_CONFIG (notebooks/simulation/simulacion_parametros.ipynb).
 
 Las funciones también aceptan la generación medida (gg_kwh) si no se les pasa una matriz: en ese
 caso se excluyen los hogares y las horas con generación no fiable.

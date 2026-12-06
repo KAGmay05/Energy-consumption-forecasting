@@ -19,7 +19,7 @@ La simulación convierte el consumo y la generación FV de cada hogar en horas c
 
 ## 2. Parámetros
 
-Se eligieron en `notebooks/simulation/battery_parameters.ipynb` y están en `REAL_DATA_CONFIG` (`src/simulation/real_data.py`).
+Se eligieron en `notebooks/simulation/simulacion_parametros.ipynb` y están en `REAL_DATA_CONFIG` (`src/simulation/real_data.py`).
 
 | Parámetro | Valor | Motivo |
 |---|---|---|
@@ -46,7 +46,7 @@ Se usa la matriz calibrada de pvlib. La física da exactamente la misma simulaci
 | Validación (2011-12) | 300 | 23 / 57 | 23,55 |
 | Test (2012-13) | 300 | 15 / 46 | 23,64 |
 
-`notebooks/simulation/battery_simulation_walkthrough.ipynb` sigue tres casas hora a hora durante cinco días de invierno.
+`notebooks/simulation/simulacion_ejemplo_casas.ipynb` sigue tres casas hora a hora durante cinco días de invierno.
 
 ## 4. Métrica de cadena
 
@@ -56,7 +56,7 @@ Se usa la matriz calibrada de pvlib. La física da exactamente la misma simulaci
 
 Un error positivo indica que el pronóstico es optimista y promete más horas de las que hubo. Solo se evalúan los días cuyas horas entran todas en la máscara de evaluación (`decisiones.md`, sección 4). Con un pronóstico perfecto el error es cero en todos los días.
 
-Resultados de la media de 7 días en el pliegue de validación (`notebooks/simulation/chain_metric.ipynb`), en horas por día y como mediana de los hogares:
+Resultados de la media de 7 días en el pliegue de validación (`notebooks/simulation/simulacion_metrica_cadena.ipynb`), en horas por día y como mediana de los hogares:
 
 | Día de horizonte | 1 | 2 | 7 | 14 |
 |---|---|---|---|---|
@@ -84,6 +84,6 @@ La media de 7 días suaviza los picos de consumo, y los cortes ocurren en los d�
 | `src/simulation/battery.py` | Parámetros, dimensionado, balance hora a hora y resumen diario |
 | `src/simulation/real_data.py` | Simulación de referencia con el consumo real |
 | `src/simulation/chain.py` | Métrica de cadena |
-| `notebooks/simulation/battery_parameters.ipynb` | Elección de los parámetros |
-| `notebooks/simulation/battery_simulation_walkthrough.ipynb` | Tres casas hora a hora |
-| `notebooks/simulation/chain_metric.ipynb` | Métrica de cadena de la media de 7 días |
+| `notebooks/simulation/simulacion_parametros.ipynb` | Elección de los parámetros |
+| `notebooks/simulation/simulacion_ejemplo_casas.ipynb` | Tres casas hora a hora |
+| `notebooks/simulation/simulacion_metrica_cadena.ipynb` | Métrica de cadena de la media de 7 días |

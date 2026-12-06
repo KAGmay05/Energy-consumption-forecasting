@@ -44,9 +44,9 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Modelado | [baselines.ipynb](notebooks/models/baselines.ipynb) | Modelos de referencia y umbral de medición |
 | Modelado | [modelo_lightgbm.ipynb](notebooks/models/modelo_lightgbm.ipynb) | LightGBM frente al umbral: error por paso y por día, sesgo, segmentos e importancia de las variables con SHAP |
 | Generación | [generacion_pvlib.ipynb](notebooks/generation/generacion_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
-| Simulación | [battery_parameters.ipynb](notebooks/simulation/battery_parameters.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
-| Simulación | [battery_simulation_walkthrough.ipynb](notebooks/simulation/battery_simulation_walkthrough.ipynb) | Recorrido de la simulación con tres casas y cinco días de invierno: tamaños, batería hora a hora y resumen diario |
-| Simulación | [chain_metric.ipynb](notebooks/simulation/chain_metric.ipynb) | Métrica de cadena: el error de la media de 7 días medido en horas con suministro, por día de horizonte, según haya o no cortes y por mes |
+| Simulación | [simulacion_parametros.ipynb](notebooks/simulation/simulacion_parametros.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
+| Simulación | [simulacion_ejemplo_casas.ipynb](notebooks/simulation/simulacion_ejemplo_casas.ipynb) | Recorrido de la simulación con tres casas y cinco días de invierno: tamaños, batería hora a hora y resumen diario |
+| Simulación | [simulacion_metrica_cadena.ipynb](notebooks/simulation/simulacion_metrica_cadena.ipynb) | Métrica de cadena: el error de la media de 7 días medido en horas con suministro, por día de horizonte, según haya o no cortes y por mes |
 
 ### Las carpetas
 

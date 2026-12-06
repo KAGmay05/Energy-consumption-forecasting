@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from src.simulation.battery import (
+    DEFAULT_CONFIG,
     BatteryConfig,
     Sizing,
     simulate,
@@ -86,7 +87,7 @@ def test_household_sizing_uses_only_fit_hours():
     assert result.e_max[0] == pytest.approx(2.0 * 24 * mean_load / 0.8)
     assert result.e_min[0] == pytest.approx(0.2 * result.e_max[0])
     assert result.charge_limit[0] == pytest.approx(0.5 * result.e_max[0])
-    assert result.pv_scale[0] == pytest.approx(2.5 * mean_load)
+    assert result.pv_scale[0] == pytest.approx(DEFAULT_CONFIG.pv_factor * mean_load)
 
 
 def test_combined_panel_api_returns_sizing_and_simulation():
@@ -99,7 +100,7 @@ def test_combined_panel_api_returns_sizing_and_simulation():
     assert result.sizing.e_max[0] == pytest.approx(2.0 * 24 * 2.03 / 0.8)
     assert result.valid.all()
     assert result.load[0, 0] == pytest.approx(1.03)
-    assert result.pv[0, 0] == pytest.approx(2.5 * 2.03)
+    assert result.pv[0, 0] == pytest.approx(DEFAULT_CONFIG.pv_factor * 2.03)
 
 
 def test_none_pv_factor_preserves_measured_generation():

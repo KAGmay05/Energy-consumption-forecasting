@@ -5,7 +5,7 @@ import pytest
 from src.evaluation.panel import build_panel
 from src.evaluation.splits import Fold
 from src.simulation.battery import BatteryConfig
-from src.simulation.real_data import simulate_real_fold
+from src.simulation.real_data import REAL_DATA_CONFIG, simulate_real_fold
 
 
 def synthetic_panel_and_fold():
@@ -63,5 +63,26 @@ def test_real_fold_applies_selected_pv_factor_to_observed_generation():
     complete_house = daily.loc[daily["household"] == 10].iloc[0]
     partial_house = daily.loc[daily["household"] == 30].iloc[0]
     assert complete_house["min_energy_kwh"] == pytest.approx(2.0 * 24 * 1.03 / 0.8)
-    assert complete_house["clipped_kwh"] == pytest.approx(2 * (2.5 * 1.03 - 1.03))
-    assert partial_house["clipped_kwh"] == pytest.approx(2.5 * 1.03 - 1.03)
+    factor = REAL_DATA_CONFIG.pv_factor
+    assert complete_house["clipped_kwh"] == pytest.approx(2 * (factor * 1.03 - 1.03))
+    assert partial_house["clipped_kwh"] == pytest.approx(factor * 1.03 - 1.03)
+
+
+def test_real_fold_with_generation_matrix_keeps_every_household_and_ignores_gg_flags():
+    panel, fold = synthetic_panel_and_fold()
+    generation = np.full(panel["demand_kwh"].shape, 0.5)
+
+    daily = simulate_real_fold(panel, fold, config=BatteryConfig(pv_factor=None), generation=generation)
+
+    assert set(daily["household"]) == {10, 20, 30}
+    assert (daily["valid_hours"] == 2).all()
+    expected_capacity = 2.0 * 24 * 1.03 / 0.8
+    discharge_per_hour = (1.03 - 0.5) / 0.95
+    assert daily["min_energy_kwh"].to_numpy() == pytest.approx(expected_capacity - 5 * discharge_per_hour)
+
+
+def test_real_fold_rejects_generation_with_another_shape():
+    panel, fold = synthetic_panel_and_fold()
+
+    with pytest.raises(ValueError, match="misma forma"):
+        simulate_real_fold(panel, fold, generation=np.ones((2, 2)))

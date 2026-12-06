@@ -17,9 +17,13 @@ Planteamiento
   grados bajo 17 °C y sobre 23 °C. La marca de casa vacía NUNCA entra.
 - Entradas solo del pasado (encoder): el consumo y el CL de las últimas 168 horas.
 - Estáticas: el hogar (categórica) y el logaritmo de su escala.
-- Entrenamiento: ventanas de los orígenes del periodo de ajuste del pliegue cuyas 337 horas de
-  futuro caen dentro de ese periodo, con las últimas `val_days` reservadas para la parada temprana.
-  Ninguna hora evaluada se ve al entrenar.
+- Entrenamiento: ventanas de los orígenes del periodo de ajuste cuyo futuro (337 horas) termina antes
+  del primer origen de los últimos `val_days` (42) orígenes del periodo. Esos 42 orígenes, que son los
+  mismos que usa LightGBM para la parada temprana, sirven para la parada temprana y para calibrar
+  el CQR. Ninguna hora evaluada ni de calibración se ve al entrenar.
+- CQR (cqr.py): se calibra con esos 42 orígenes (del 7 de mayo al 17 de junio del periodo de ajuste) y
+  se aplica a los pronósticos del año evaluado. No se calibra nunca con orígenes del año evaluado: sus
+  horizontes se solapan con los que se evalúan y la cobertura saldría mejor de lo que es.
 - Salida: los cuantiles de Config.quantiles, ordenados para que no se crucen y sin valores negativos,
   y su media (quantile_metrics.mean_from_quantiles). El pronóstico puntual que se compara con el umbral
   de decisiones.md es la MEDIA, no la mediana: el consumo es asimétrico y la mediana subestima la energía
@@ -33,9 +37,10 @@ Ejecutar como módulo (desde la raíz del proyecto):
     python -m src.models.tft_model --solo-evaluar       # reevalúa el .npz ya guardado, sin entrenar
     python -m src.models.tft_model --checkpoint RUTA.ckpt   # reutiliza un modelo entrenado y pronostica de nuevo
 
-Guarda data/results/cuantiles_tft_<pliegue>.npz (contrato de comparar_cuantiles.py, con la media en el
-array extra "media") y las tablas de métricas data/results/tft_<pliegue>_*.parquet: las de cuantiles,
-y las de la media (media_*) y la mediana (mediana_*) como pronóstico puntual.
+Guarda dos .npz (contrato de comparar_cuantiles.py, con la media en el array extra "media"):
+cuantiles_tft_<pliegue>.npz sin calibrar y cuantiles_tft_cqr_<pliegue>.npz calibrado con CQR (con las
+correcciones en "correcciones"). Y las tablas data/results/tft_<pliegue>_*.parquet y
+tft_cqr_<pliegue>_*.parquet: cuantiles, y la media (media_*) y la mediana (mediana_*) como pronóstico puntual.
 """
 import argparse
 import dataclasses
@@ -47,12 +52,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from src.evaluation import cqr
 from src.evaluation.panel import load_panel
-from src.evaluation.quantile_metrics import QUANTILES, evaluate_quantile_forecast, mean_from_quantiles
+from src.evaluation.quantile_metrics import (INTERVALS, QUANTILES, evaluate_quantile_forecast,
+                                             mean_from_quantiles)
 from src.evaluation.runner import RESULTS_DIR, evaluate_forecast, prepare, save_tables
 from src.evaluation.segments import WEATHER_PATH
-from src.evaluation.splits import FOLDS, HISTORY_DAYS, MAX_STEPS, evaluable_pairs, forecast_grid, local_midnight_utc
-from src.features.calendar import hour_calendar
+from src.evaluation.splits import (FOLDS, HISTORY_DAYS, MAX_STEPS, Fold, evaluable_pairs, evaluation_mask,
+                                   forecast_grid, gather)
+from src.features.calendar import LOCAL_TZ, hour_calendar
 
 ENCODER_HOURS = 24 * 7
 WINDOW = ENCODER_HOURS + MAX_STEPS  # 168 de historia + 337 de futuro
@@ -83,7 +91,7 @@ class Config:
     patience: int = 3
     windows_per_customer: int = 40
     val_windows_per_customer: int = 4
-    val_days: int = 42
+    val_days: int = 42  # orígenes de parada temprana y de calibración del CQR (como LightGBM)
     min_scale_ratio: float = 0.25
     ratio_clip: float = 20.0
     # Predicción
@@ -213,24 +221,62 @@ def window_frame(panel, features, customer_idx, origin_pos, scale, with_target, 
     return pd.DataFrame(frame)
 
 
-def fit_origins(panel, fold, config):
-    """Posiciones de los orígenes de entrenamiento y de validación interna del periodo de ajuste.
+def fit_period_fold(fold):
+    """Pseudo-pliegue cuyos orígenes son los del periodo de ajuste con 28 días de historia y el horizonte dentro.
 
-    Un origen vale si sus 28 días de historia y sus 337 horas de futuro caen dentro del periodo de
-    ajuste. Los de validación son los de los últimos `val_days` días, y el futuro de los de
-    entrenamiento termina antes de que empiecen.
+    Es el mismo de lightgbm_model.fit_period_fold.
+    """
+    first = fold.fit_first_day + pd.Timedelta(days=HISTORY_DAYS + 1)
+    return Fold(f"{fold.name}_ajuste", fold.fit_first_day, fold.fit_last_day, first, fold.fit_last_day)
+
+
+def fit_origins(panel, fold, config):
+    """Orígenes de entrenamiento, de parada temprana y de calibración del periodo de ajuste.
+
+    Parte de los orígenes del periodo de ajuste cuyo horizonte de 14 días cabe en él (los de
+    fit_period_fold). Los últimos `val_days` son el conjunto de calibración, como en LightGBM
+    (split_origins): en un periodo que acaba el 30 de junio, del 7 de mayo al 17 de junio.
+
+    Devuelve (train, val, cal, grid). train y val son posiciones en el panel; cal, índices de los
+    orígenes de calibración en grid, la rejilla del periodo de ajuste.
+    - train: los orígenes cuyas 337 horas de futuro terminan en el origen de calibración más
+      temprano o antes, así que ningún valor de calibración entra en el entrenamiento. (Con 337
+      pasos y no 336, el último origen de entrenamiento es un día anterior al de LightGBM.)
+    - val: los de calibración cuya ventana completa de 337 horas cabe en el periodo de ajuste, para
+      la parada temprana. El último origen de calibración (17 de junio) queda fuera porque su paso
+      337 cae ya en el año evaluado.
     """
     fit = np.flatnonzero(fold.fit_hours(panel.timestamps))
     first_fit, last_fit = fit.min(), fit.max()
-    val_start = last_fit - 24 * config.val_days
-    dates = pd.date_range(fold.fit_first_day + pd.Timedelta(days=HISTORY_DAYS), fold.fit_last_day, freq="D")
-    positions = panel.positions(local_midnight_utc(dates))
-    positions = positions[(positions - SCALE_HOURS + 1 >= first_fit) & (positions + MAX_STEPS <= last_fit)]
-    train = positions[positions + MAX_STEPS <= val_start]
-    val = positions[positions >= val_start]
+    grid = forecast_grid(fit_period_fold(fold))
+    dates = grid.origins.tz_convert(LOCAL_TZ).tz_localize(None).normalize()
+    cal = np.flatnonzero(dates >= dates.max() - pd.Timedelta(days=config.val_days - 1))
+    positions = panel.positions(grid.origins)
+    train = positions[(positions + MAX_STEPS <= positions[cal[0]]) & (positions - SCALE_HOURS + 1 >= first_fit)]
+    val = positions[cal][positions[cal] + MAX_STEPS <= last_fit]
     if len(train) == 0 or len(val) == 0:
         raise ValueError("No hay orígenes de entrenamiento o de validación: revisar val_days")
-    return train, val
+    return train, val, cal, grid
+
+
+def calibration_set(panel, fold, grid, cal):
+    """Lo que necesita cqr.calibrate de los orígenes de calibración (los de fit_origins).
+
+    Devuelve un dict con origin_pos, pairs (hogar, origen evaluables), in_horizon, day, y_true y mask,
+    con la misma forma que las matrices de evaluación pero solo para los orígenes de calibración. Todas
+    sus horas caen dentro del periodo de ajuste.
+    """
+    part = dataclasses.replace(
+        grid, origins=grid.origins[cal], target_utc=grid.target_utc[cal], fecha_local=grid.fecha_local[cal],
+        hora_local=grid.hora_local[cal], day=grid.day[cal], in_horizon=grid.in_horizon[cal])
+    return {
+        "origin_pos": panel.positions(part.origins),
+        "pairs": np.argwhere(evaluable_pairs(panel, grid.fold)[:, cal]),
+        "in_horizon": part.in_horizon,
+        "day": part.day,
+        "y_true": gather(panel, "demand_kwh", part),
+        "mask": evaluation_mask(panel, grid)[:, cal],
+    }
 
 
 def sample_windows(panel, origins, per_customer, config, rng, min_scale_ratio=None):
@@ -360,15 +406,15 @@ def predict_ratio(model, dataset, config):
     return output[order]
 
 
-def forecast_quantiles(model, training, panel, features, fold, grid, config, max_groups):
-    """Cuantiles en kWh de todas las ventanas evaluables del pliegue: (cuantiles, hogares, orígenes, MAX_STEPS).
+def forecast_quantiles(model, training, panel, features, origin_pos, pairs, in_horizon, config, max_groups):
+    """Cuantiles en kWh de las ventanas pedidas: (cuantiles, hogares, orígenes, MAX_STEPS).
+
+    origin_pos son las posiciones de los orígenes y pairs, los pares (hogar, índice de origen) a pronosticar.
 
     Las horas sin pronóstico (pares hogar-origen no evaluables y pasos fuera del horizonte) quedan en NaN.
     max_groups es el número de ventanas de entrenamiento: los grupos de cada tanda (de 0 a N − 1) tienen
     que existir ya en el conjunto de entrenamiento, así que una tanda no puede tener más.
     """
-    origin_pos = panel.positions(grid.origins)
-    pairs = np.argwhere(evaluable_pairs(panel, fold))
     scales = household_scales(panel["demand_kwh"], origin_pos)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
@@ -386,7 +432,7 @@ def forecast_quantiles(model, training, panel, features, fold, grid, config, max
         kwh = np.maximum(ratio * scale[:, None, None], 0.0).transpose(2, 0, 1)  # (cuantiles, ventanas, pasos)
         y_q[:, customers, origins, :] = np.sort(kwh, axis=0)
         print(f"Pronosticadas {min(start + chunk, len(pairs)):,} de {len(pairs):,} ventanas")
-    y_q[:, :, ~grid.in_horizon] = np.nan
+    y_q[:, :, ~in_horizon] = np.nan
     return y_q
 
 
@@ -394,7 +440,10 @@ def forecast_quantiles(model, training, panel, features, fold, grid, config, max
 
 
 def run(fold, config=None, allow_test=False, output_dir=RESULTS_DIR, dry_run=False):
-    """Entrena el TFT con el periodo de ajuste del pliegue, pronostica y evalúa."""
+    """Entrena el TFT con el periodo de ajuste del pliegue, pronostica, calibra con CQR y evalúa.
+
+    Devuelve un dict con las tablas de "tft" (sin calibrar) y de "tft_cqr" (calibrado).
+    """
     config = config or Config()
     output_dir = Path(output_dir)
     context = prepare(fold, allow_test=allow_test)
@@ -402,14 +451,19 @@ def run(fold, config=None, allow_test=False, output_dir=RESULTS_DIR, dry_run=Fal
     features = time_features(panel.timestamps, load_temperature())
     rng = np.random.default_rng(config.seed)
 
-    train_origins, val_origins = fit_origins(panel, fold, config)
-    print(f"Orígenes de entrenamiento: {len(train_origins)}, de validación interna: {len(val_origins)}")
+    train_origins, val_origins, cal, fit_grid = fit_origins(panel, fold, config)
+    print(f"Orígenes de entrenamiento: {len(train_origins)}, de parada temprana: {len(val_origins)}, "
+          f"de calibración del CQR: {len(cal)}")
     train_set = sample_windows(panel, train_origins, config.windows_per_customer, config, rng, config.min_scale_ratio)
     val_set = sample_windows(panel, val_origins, config.val_windows_per_customer, config, rng, config.min_scale_ratio)
     train_frame = window_frame(panel, features, *train_set, with_target=True, ratio_clip=config.ratio_clip)
     val_frame = window_frame(panel, features, *val_set, with_target=True, ratio_clip=config.ratio_clip)
     print(f"Ventanas: {len(train_set[0]):,} de entrenamiento ({len(train_frame):,} filas) "
-          f"y {len(val_set[0]):,} de validación")
+          f"y {len(val_set[0]):,} de parada temprana")
+    last_train = panel.timestamps[train_origins.max() + MAX_STEPS]
+    first_cal = panel.timestamps[panel.positions(fit_grid.origins)[cal[0]]]
+    print(f"Última hora de entrenamiento: {last_train}; primer origen de calibración: {first_cal}")
+    assert last_train <= first_cal, "El entrenamiento llega al conjunto de calibración"
     if dry_run:
         print(train_frame.describe(include="all").T.to_string())
         return None
@@ -426,15 +480,34 @@ def run(fold, config=None, allow_test=False, output_dir=RESULTS_DIR, dry_run=Fal
         print(f"Modelo cargado de {config.checkpoint}; no se entrena")
     else:
         model = train(training, validation, config, output_dir / name)
+    max_groups = len(train_set[0])
 
+    print("Pronóstico del año evaluado")
     grid = forecast_grid(fold)
-    y_q = forecast_quantiles(model, training, panel, features, fold, grid, config, max_groups=len(train_set[0]))
+    y_q = forecast_quantiles(model, training, panel, features, panel.positions(grid.origins),
+                             np.argwhere(evaluable_pairs(panel, fold)), grid.in_horizon, config, max_groups)
+    print("Pronóstico de los orígenes de calibración")
+    cal_set = calibration_set(panel, fold, fit_grid, cal)
+    y_q_cal = forecast_quantiles(model, training, panel, features, cal_set["origin_pos"], cal_set["pairs"],
+                                 cal_set["in_horizon"], config, max_groups)
+    corrections = cqr.calibrate(cal_set["y_true"], y_q_cal, cal_set["mask"], cal_set["day"], context.scale,
+                                config.quantiles, INTERVALS)
+    del y_q_cal
+    print("Correcciones CQR (unidades de la escala del hogar), por intervalo y día de horizonte 1, 7 y 14:")
+    print(pd.DataFrame(corrections[:, [0, 6, 13]], index=[f"{round(100 * (b - a))}%" for a, b in INTERVALS],
+                       columns=[1, 7, 14]).round(3).to_string())
+    y_q_cqr = cqr.apply(y_q, grid.day, context.scale, corrections, config.quantiles, INTERVALS)
+
     output_dir.mkdir(parents=True, exist_ok=True)
-    tables, mean = evaluate_all(context, y_q, config.quantiles)
-    np.savez(output_dir / f"cuantiles_{name}.npz", quantiles=np.asarray(config.quantiles), y_q=y_q, media=mean)
     (output_dir / f"{name}_config.json").write_text(json.dumps(config.as_dict(), indent=2, default=str))
-    save_tables(tables, output_dir, name)
-    return tables
+    results = {}
+    for label, forecast, extra in (("tft", y_q, {}), ("tft_cqr", y_q_cqr, {"correcciones": corrections})):
+        tables, mean = evaluate_all(context, forecast, config.quantiles)
+        np.savez(output_dir / f"cuantiles_{label}_{fold.name}.npz", quantiles=np.asarray(config.quantiles),
+                 y_q=forecast, media=mean, **extra)
+        save_tables(tables, output_dir, f"{label}_{fold.name}")
+        results[label] = tables
+    return results
 
 
 def evaluate_all(context, y_q, quantiles):
@@ -448,13 +521,20 @@ def evaluate_all(context, y_q, quantiles):
 
 
 def evaluate_saved(fold, allow_test=False, output_dir=RESULTS_DIR):
-    """Reevalúa el .npz ya guardado de un pliegue, sin entrenar ni pronosticar de nuevo."""
+    """Reevalúa los .npz ya guardados de un pliegue (sin calibrar y con CQR), sin entrenar ni pronosticar."""
     output_dir = Path(output_dir)
-    name = f"tft_{fold.name}"
-    saved = np.load(output_dir / f"cuantiles_{name}.npz")
-    tables, _ = evaluate_all(prepare(fold, allow_test=allow_test), saved["y_q"], saved["quantiles"])
-    save_tables(tables, output_dir, name)
-    return tables
+    context = prepare(fold, allow_test=allow_test)
+    results = {}
+    for label in ("tft", "tft_cqr"):
+        path = output_dir / f"cuantiles_{label}_{fold.name}.npz"
+        if not path.is_file():
+            continue
+        saved = np.load(path)
+        results[label], _ = evaluate_all(context, saved["y_q"], saved["quantiles"])
+        save_tables(results[label], output_dir, f"{label}_{fold.name}")
+    if not results:
+        raise FileNotFoundError(f"No hay cuantiles_tft_{fold.name}.npz en {output_dir}")
+    return results
 
 
 if __name__ == "__main__":
@@ -471,15 +551,16 @@ if __name__ == "__main__":
     args = vars(parser.parse_args())
     fold, test_ok, dry = FOLDS[args.pop("fold")], args.pop("confirmo_test"), args.pop("dry_run")
     if args.pop("solo_evaluar"):
-        tables = evaluate_saved(fold, allow_test=test_ok)
+        results = evaluate_saved(fold, allow_test=test_ok)
     else:
-        tables = run(fold, Config(**args), allow_test=test_ok, dry_run=dry)
-    if tables is not None:
-        pd.set_option("display.width", 200)
+        results = run(fold, Config(**args), allow_test=test_ok, dry_run=dry)
+    pd.set_option("display.width", 200)
+    for label, tables in (results or {}).items():
+        print(f"\n===== {label} =====")
         print("\nResumen de cuantiles:\n", tables["resumen"].round(3).to_string(index=False))
         print("\nCobertura de los intervalos:\n", tables["intervalos"].round(2).to_string())
-        for label in ("media", "mediana"):
-            print(f"\nPunto ({label}) por día:\n",
-                  tables[f"{label}_por_dia"][["mase_mediana", "sesgo_total"]].round(3).to_string())
-            print(f"\nPunto ({label}), energía diaria:\n",
-                  tables[f"{label}_energia_diaria"][["error_energia_mediana", "sesgo_energia_total"]].round(2).to_string())
+        for point in ("media", "mediana"):
+            print(f"\nPunto ({point}) por día:\n",
+                  tables[f"{point}_por_dia"][["mase_mediana", "sesgo_total"]].round(3).to_string())
+            print(f"\nPunto ({point}), energía diaria:\n",
+                  tables[f"{point}_energia_diaria"][["error_energia_mediana", "sesgo_energia_total"]].round(2).to_string())

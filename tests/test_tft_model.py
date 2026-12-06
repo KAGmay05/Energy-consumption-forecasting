@@ -5,7 +5,7 @@ import pytest
 
 from src.evaluation.splits import MAX_STEPS, Fold, forecast_grid
 from src.models import tft_model as tft
-from conftest import GAP_DAY
+from tests.conftest import GAP_DAY
 
 FOLD = Fold("prueba", pd.Timestamp("2011-06-01"), pd.Timestamp("2012-04-30"),
             pd.Timestamp("2012-05-01"), pd.Timestamp("2012-06-30"))
@@ -87,21 +87,46 @@ def test_changing_the_future_does_not_change_inference_frame(validation_panel, f
     pd.testing.assert_frame_equal(before, after)
 
 
-def test_fit_origins_stay_inside_the_fit_period(validation_panel):
+def test_fit_origins_follow_the_lightgbm_early_stopping_split(validation_panel):
     panel = validation_panel
-    train, val = tft.fit_origins(panel, FOLD, CONFIG)
+    train, val, cal, grid = tft.fit_origins(panel, FOLD, CONFIG)
+    origin_pos = panel.positions(grid.origins)
     fit = np.flatnonzero(FOLD.fit_hours(panel.timestamps))
-    val_start = fit.max() - 24 * CONFIG.val_days
-    assert train.max() + MAX_STEPS <= val_start <= val.min()
-    assert val.max() + MAX_STEPS <= fit.max()
+    # Calibración: los últimos val_days orígenes cuyo horizonte de 14 días cabe en el periodo de ajuste
+    assert len(cal) == CONFIG.val_days and cal[-1] == len(grid.origins) - 1
+    last_origin_date = grid.origins[-1].tz_convert("Australia/Sydney").tz_localize(None).normalize()
+    assert last_origin_date == FOLD.fit_last_day - pd.Timedelta(days=13)
+    # Ninguna hora de entrenamiento llega al primer origen de calibración (ni siquiera el paso 337)
+    assert train.max() + MAX_STEPS <= origin_pos[cal[0]]
     assert train.min() - tft.SCALE_HOURS + 1 >= fit.min()
-    assert not set(train) & set(val)
+    # La parada temprana usa orígenes de calibración con la ventana de 337 horas dentro del ajuste
+    assert set(val) <= set(origin_pos[cal]) and val.max() + MAX_STEPS <= fit.max()
+    assert len(val) in (len(cal), len(cal) - 1)
+    assert not set(train) & set(origin_pos[cal])
+
+
+def test_calibration_set_stays_inside_the_fit_period(validation_panel):
+    panel = validation_panel
+    _, _, cal, grid = tft.fit_origins(panel, FOLD, CONFIG)
+    cal_set = tft.calibration_set(panel, FOLD, grid, cal)
+    n_origins = len(cal)
+    assert cal_set["y_true"].shape == cal_set["mask"].shape == (len(panel.customers), n_origins, MAX_STEPS)
+    assert cal_set["day"].shape == cal_set["in_horizon"].shape == (n_origins, MAX_STEPS)
+    assert cal_set["day"].max() == 14 and cal_set["mask"].any()
+    # Todas las horas que cuentan están en el periodo de ajuste: ninguna del año evaluado
+    positions = panel.positions(grid.target_utc[cal][cal_set["in_horizon"]])
+    assert FOLD.fit_hours(panel.timestamps)[positions].all()
+    used = np.zeros(len(panel.timestamps), dtype=bool)
+    for h, o in zip(*np.nonzero(cal_set["mask"].any(axis=2))):
+        steps = cal_set["mask"][h, o]
+        used[panel.positions(grid.target_utc[cal][o][steps])] = True
+    assert FOLD.fit_hours(panel.timestamps)[used].all()
 
 
 def test_sampled_windows_are_complete(validation_panel):
     panel = validation_panel
     rng = np.random.default_rng(0)
-    train, _ = tft.fit_origins(panel, FOLD, CONFIG)
+    train, _, _, _ = tft.fit_origins(panel, FOLD, CONFIG)
     customers, origins, scale = tft.sample_windows(panel, train, 5, CONFIG, rng)
     assert set(customers) == {0, 1} and np.isfinite(scale).all() and (scale > 0).all()
     assert all((customers == c).sum() <= 5 for c in (0, 1))
@@ -130,7 +155,7 @@ def test_smoke_train_and_predict(validation_panel, features, tmp_path):
                         val_days=20, windows_per_customer=3, val_windows_per_customer=1, min_scale_ratio=0.0,
                         predict_chunk=4, accelerator="cpu")
     panel, rng = validation_panel, np.random.default_rng(0)
-    train_origins, val_origins = tft.fit_origins(panel, FOLD, config)
+    train_origins, val_origins, _, _ = tft.fit_origins(panel, FOLD, config)
     train_set = tft.sample_windows(panel, train_origins, 3, config, rng)
     val_set = tft.sample_windows(panel, val_origins, 1, config, rng)
     training = tft.make_dataset(tft.window_frame(panel, features, *train_set, with_target=True), config)

@@ -7,8 +7,9 @@ pytest.importorskip("lightgbm")
 from src.evaluation.panel import build_panel
 from src.evaluation.splits import Fold, forecast_grid
 from src.features.calendar import hour_calendar, local_date
+from src.features.weather import weather_features
 from src.models.lightgbm_model import (Config, build_features, fit_period_fold, predict, subgrid, train,
-                                       training_data, weather_features)
+                                       training_data)
 from tests.conftest import hours_between
 
 FOLD = Fold("prueba", pd.Timestamp("2011-01-01"), pd.Timestamp("2011-04-30"),
@@ -159,7 +160,7 @@ def test_cl_history_features(weather):
 
 def test_climate_sensitivity(weather):
     """Un hogar que consume el doble los días de 28 °C o más tiene sens_calor cercana a 1; otro, cercana a 0."""
-    from src.models.lightgbm_model import climate_sensitivity
+    from src.features.climate_response import climate_sensitivity
 
     stamps = hours_between(pd.Timestamp("2011-01-01"), pd.Timestamp("2011-06-15"))
     days = local_date(stamps)
@@ -227,7 +228,7 @@ def test_save_and_load_forecast(panel, tmp_path):
 
 
 def test_shrink_pulls_uncertain_estimates_to_median():
-    from src.models.lightgbm_model import shrink
+    from src.features.climate_response import shrink
 
     estimates = np.array([0.1, 0.2, 0.3, 2.0])
     errors = np.array([0.01, 0.01, 0.01, 10.0])
@@ -238,7 +239,7 @@ def test_shrink_pulls_uncertain_estimates_to_median():
 
 def test_climate_slopes_recover_heat_response():
     """Un hogar que sube un 5 % por grado por encima de 25 °C tiene pend_calor cercana a 0,05; otro, cercana a 0."""
-    from src.models.lightgbm_model import climate_slopes
+    from src.features.climate_response import climate_slopes
 
     stamps = hours_between(pd.Timestamp("2011-01-01"), pd.Timestamp("2011-06-15"))
     days = local_date(stamps)

@@ -216,7 +216,9 @@ Todo está en la rama `feat/lightgbm`:
 
 | Archivo | Contenido |
 |---|---|
-| [src/models/lightgbm_model.py](../../src/models/lightgbm_model.py) | Variables, entrenamiento, pronóstico, evaluación y guardado |
+| [src/models/lightgbm_model.py](../../src/models/lightgbm_model.py) | Retardos relativos al origen, entrenamiento, pronóstico, evaluación y guardado |
+| [src/features/weather.py](../../src/features/weather.py) | Variables de clima de cada hora, comunes a los modelos que usan ERA5 |
+| [src/features/climate_response.py](../../src/features/climate_response.py) | Respuesta de cada hogar al calor y al frío (umbral y pendientes) |
 | [tests/test_lightgbm_model.py](../../tests/test_lightgbm_model.py) | 17 pruebas con datos sintéticos, entre ellas que ninguna variable lee consumo posterior al origen |
 | [notebooks/modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb) | Análisis con gráficos: error por paso y día, sesgo, segmentos, importancia y SHAP |
 | [resultados.md](resultados.md) y [decisiones.md](decisiones.md) | Cifras en las tablas comunes y decisiones de la sección 9 |

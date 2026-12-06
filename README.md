@@ -47,7 +47,7 @@ docs/data/           Documentación de los datos
 docs/modelado/       Decisiones y resultados de los modelos
 notebooks/           Análisis
 src/preprocessing/   Preparación de los datos
-src/features/        Calendario y marcas
+src/features/        Calendario, clima y marcas
 src/evaluation/      Pliegues, métricas y segmentos
 src/models/          Modelos
 tests/               Pruebas del código
@@ -133,6 +133,8 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 |---|---|
 | `src/features/calendar.py` | Hora local y estándar, festivos de NSW, Navidad, tipo de día y estación |
 | `src/features/vacancy.py` | Marca de casa vacía, solo para evaluar |
+| `src/features/weather.py` | Clima de cada hora a partir de ERA5: temperatura, media y máxima del día, grados de frío y de calor |
+| `src/features/climate_response.py` | Respuesta de cada hogar al calor y al frío en el periodo de ajuste |
 | `src/evaluation/panel.py` | Matrices hogar × hora a partir de `ausgrid_era5_joined.parquet` |
 | `src/evaluation/splits.py` | Pliegues, orígenes, horizonte y horas que se evalúan |
 | `src/evaluation/segments.py` | Segmentos: tipo de día, estación, Navidad, calor y casa vacía |

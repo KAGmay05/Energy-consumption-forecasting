@@ -2,7 +2,7 @@
 
 **La primera versión de LightGBM supera el umbral los 14 días del horizonte.** En el pliegue de validación, su MASE va de 0,781 el día 1 a 0,855 el día 14, frente a 0,814 y 0,902 de la media de 7 días. El error de la energía diaria baja del 18,4 al 16,8 % el día 1 y del 22,8 al 20,5 % el día 14, con un sesgo mediano entre −0,4 % y +0,2 %. En los días de calor empata en error de la energía diaria y casi no tiene sesgo, mientras que la referencia subestima un 15 %; solo pierde en MASE horario, por la asimetría del consumo esos días (sección 5).
 
-Este documento reúne el trabajo de la tarea "LightGBM": qué se construyó, cómo se llegó a esta versión y qué resultados da. Las reglas de evaluación están en [decisiones.md](decisiones.md), las cifras de todos los modelos en [resultados.md](resultados.md) (sección 1.5 para LightGBM) y el análisis con gráficos en [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb). **Todas las cifras son de validación (2011-2012).** El test no se ha ejecutado.
+Este documento reúne el trabajo de la tarea "LightGBM": qué se construyó, cómo se llegó a esta versión y qué resultados da. Las reglas de evaluación están en [decisiones.md](decisiones.md), las cifras de todos los modelos en [resultados.md](resultados.md) (sección 1.5 para LightGBM) y el análisis con gráficos en [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb). **Todas las cifras son de validación (2011-2012).** El test no se ha ejecutado.
 
 ## 1. Resumen
 
@@ -194,7 +194,7 @@ La causa está en la métrica. Con calor, el consumo de cada hora es muy asimét
 
 El modelo parte de la media de 7 días y la corrige. No necesita saber a qué distancia está la hora porque toda la historia es relativa al origen.
 
-**Comprobación de plausibilidad con SHAP** (60.000 horas de 40 orígenes de validación, en [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb), sección 4.2):
+**Comprobación de plausibilidad con SHAP** (60.000 horas de 40 orígenes de validación, en [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb), sección 4.2):
 
 - **Calor.** Por encima de 23 °C, el calor sube el consumo previsto, y mucho más en los hogares con más respuesta al calor en 2010-2011. Con 18 grados por encima, sube 0,27 veces la escala del hogar en el cuartil más sensible y 0,10 en el menos sensible.
 - **Cambio de temperatura.** Un día más frío que la semana anterior sube el consumo, por la calefacción. Uno entre 3 y 7 °C más templado lo baja, y uno mucho más caluroso vuelve a subirlo, por el aire acondicionado.
@@ -226,7 +226,7 @@ Todo está en la rama `feat/lightgbm`:
 | [src/features/weather.py](../../src/features/weather.py) | Variables de clima de cada hora, comunes a los modelos que usan ERA5 |
 | [src/features/climate_response.py](../../src/features/climate_response.py) | Respuesta de cada hogar al calor y al frío (umbral y pendientes) |
 | [tests/test_lightgbm_model.py](../../tests/test_lightgbm_model.py) | 19 pruebas con datos sintéticos, entre ellas que ninguna variable lee consumo posterior al origen |
-| [notebooks/modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb) | Análisis con gráficos: error por paso y día, sesgo, segmentos, importancia y SHAP |
+| [notebooks/models/modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb) | Análisis con gráficos: error por paso y día, sesgo, segmentos, importancia y SHAP |
 | [resultados.md](resultados.md) y [decisiones.md](decisiones.md) | Cifras en las tablas comunes y decisiones de la sección 9 |
 | `requirements.txt` | Añade `lightgbm` |
 

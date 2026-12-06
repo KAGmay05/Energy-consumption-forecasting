@@ -1,6 +1,6 @@
 """Preprocesamiento del archivo meteorológico ERA5 (Open-Meteo, Sídney).
 
-Aplica los cambios definidos en notebooks/weather_exploration.ipynb:
+Aplica los cambios definidos en notebooks/preprocessing/weather_exploration.ipynb:
 
 1. load_weather: lee el parquet congelado y comprueba su huella SHA-256.
 2. validate_weather: repite los controles de calidad del cuaderno.

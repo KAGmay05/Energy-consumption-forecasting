@@ -150,4 +150,4 @@ El nRMSE mediano es 0,13 en todos los casos, y 0,12 para la calibrada en días d
 | `scripts/validate_generation.py` | Validación completa por año, estación, hora y hogar |
 | `scripts/sensitivity_generation.py` | Sensibilidad a inclinación, azimut y pérdidas con 2010-11 |
 | `scripts/calibration_experiment.py` | Factor con días despejados o con todos los días, y sesgo de la matriz calibrada |
-| `notebooks/generacion_pvlib.ipynb` | Validación con gráficos |
+| `notebooks/generation/generacion_pvlib.ipynb` | Validación con gráficos |

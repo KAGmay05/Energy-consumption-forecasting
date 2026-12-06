@@ -2,7 +2,7 @@
 
 Equipo 3 · Noviembre de 2026
 
-Este documento fija cómo se evalúan los modelos de consumo y responde a las preguntas abiertas que deja el análisis exploratorio, `notebooks/forecasting_eda.ipynb` (EDA). Las limitaciones de los datos (G1 a G17) están en `docs/data/gaps.md`.
+Este documento fija cómo se evalúan los modelos de consumo y responde a las preguntas abiertas que deja el análisis exploratorio, `notebooks/models/forecasting_eda.ipynb` (EDA). Las limitaciones de los datos (G1 a G17) están en `docs/data/gaps.md`.
 
 Unas decisiones se toman ya porque las necesitan los modelos de referencia. Otras solo afectan a LightGBM: las preguntas 2, 3, 4, 5, 10 y 11 se han confirmado o cambiado con la primera versión de LightGBM en el pliegue de validación. La §9 indica cuáles son y las cifras están en [resultados.md](resultados.md), sección 1.5.
 
@@ -14,7 +14,7 @@ Unas decisiones se toman ya porque las necesitan los modelos de referencia. Otra
 - **Paso *h*.** Horas reales desde el origen: *h* = 1 es la hora de 00:00 a 01:00 del día *d0*.
 - **Día de horizonte *k*.** Fecha local de la hora pronosticada menos *d0*, más 1. Va de 1 a 14, y es la unidad en que se dará la respuesta final (horas de suministro por día).
 
-El modelo horario cubre estos 14 días. Las preguntas a semanas y meses se responden con la energía de periodos de 7 y 28 días, con un modelo aparte y su propio umbral (§8). Las referencias apoyan el corte en los 14 días: a esa distancia, el consumo de la última semana todavía da menos error que la climatología (`notebooks/baselines.ipynb`, sección 1).
+El modelo horario cubre estos 14 días. Las preguntas a semanas y meses se responden con la energía de periodos de 7 y 28 días, con un modelo aparte y su propio umbral (§8). Las referencias apoyan el corte en los 14 días: a esa distancia, el consumo de la última semana todavía da menos error que la climatología (`notebooks/models/baselines.ipynb`, sección 1).
 
 ## 2. Pliegues
 
@@ -96,7 +96,7 @@ Todavía no hay una referencia cuantílica ni un umbral para estos modelos. Se a
 ## 4. Qué horas se evalúan
 
 - **Hueco del hogar 2.** Le faltan los días del 12 de octubre al 31 de diciembre de 2012 (G14). Un par hogar-origen se evalúa solo si los 28 días anteriores al origen y los 14 del horizonte están completos. Veintiocho días es la historia más larga que se prevé usar (la normalización de la pregunta 5, §9), así que todos los modelos se evalúan sobre las mismas horas. Quedan fuera 122 orígenes del hogar 2 en test, del 29 de septiembre de 2012 al 28 de enero de 2013. En validación no se excluye nada.
-- **`CL` estimado.** Hay 570 días completos (13.680 horas) de 10 hogares, entre el 26 de enero y el 31 de marzo de 2013, en los que el `CL` se copió del año anterior (G15). Esas horas no se usan como valor real al medir el error, ni sus días en el error de energía diaria. Sí se pueden usar como historia para pronosticar, como indica `notebooks/final_dataset.ipynb`.
+- **`CL` estimado.** Hay 570 días completos (13.680 horas) de 10 hogares, entre el 26 de enero y el 31 de marzo de 2013, en los que el `CL` se copió del año anterior (G15). Esas horas no se usan como valor real al medir el error, ni sus días en el error de energía diaria. Sí se pueden usar como historia para pronosticar, como indica `notebooks/preprocessing/final_dataset.ipynb`.
 - **Casas vacías.** Se evalúan como cualquier otro día: un sistema real también tendrá periodos de casa vacía. Se informan además como segmento (§5). Tampoco se quita el hogar 146, el caso extremo de cambio de nivel (EDA 2.6).
 
 ## 5. Segmentos

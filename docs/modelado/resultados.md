@@ -18,9 +18,9 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 
 | Modelo | Validación | Test | Cuaderno |
 |---|---|---|---|
-| Referencias horarias | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/baselines.ipynb) |
-| Referencias de semanas y meses | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/baselines.ipynb), sección 4 |
-| LightGBM | Hecha, primera versión | Pendiente | [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb) |
+| Referencias horarias | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/models/baselines.ipynb) |
+| Referencias de semanas y meses | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/models/baselines.ipynb), sección 4 |
+| LightGBM | Hecha, primera versión | Pendiente | [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb) |
 | LSTM | Pendiente | Pendiente | |
 | TFT | Pendiente | Pendiente | |
 | Chronos-2 | Pendiente | Pendiente | |
@@ -109,7 +109,7 @@ Con los 14 días juntos. Los segmentos se definen en [decisiones.md](decisiones.
 
 ### 1.5 LightGBM
 
-Modelo global para los 300 hogares, con el paso *h* como variable y el consumo dividido por la media del hogar en los 28 días anteriores al origen ([lightgbm_model.py](../../src/models/lightgbm_model.py)). Se ejecuta con `python -m src.models.lightgbm_model`, que guarda también la matriz de pronósticos para la simulación de la batería (`data/results/lightgbm_validacion_pronostico.npz`). El análisis está en [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb). Las decisiones que fija están en [decisiones.md](decisiones.md), sección 9 (preguntas 2, 3, 4, 5, 9, 10 y 11).
+Modelo global para los 300 hogares, con el paso *h* como variable y el consumo dividido por la media del hogar en los 28 días anteriores al origen ([lightgbm_model.py](../../src/models/lightgbm_model.py)). Se ejecuta con `python -m src.models.lightgbm_model`, que guarda también la matriz de pronósticos para la simulación de la batería (`data/results/lightgbm_validacion_pronostico.npz`). El análisis está en [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb). Las decisiones que fija están en [decisiones.md](decisiones.md), sección 9 (preguntas 2, 3, 4, 5, 9, 10 y 11).
 
 **Frente al umbral, día a día.** Cumple las tres condiciones los 14 días ([decisiones.md](decisiones.md), sección 3): menos MASE y menos error de la energía diaria que la media de 7 días, y un sesgo mediano entre −0,4 % y +0,2 %, muy dentro de ±2 %.
 

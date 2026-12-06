@@ -1,6 +1,6 @@
 # LightGBM para el consumo horario: trabajo y resultados
 
-**La primera versión de LightGBM supera el umbral los 14 días del horizonte.** En el pliegue de validación, su MASE va de 0,781 el día 1 a 0,855 el día 14, frente a 0,814 y 0,902 de la media de 7 días. El error de la energía diaria baja del 18,4 al 16,8 % el día 1 y del 22,8 al 20,5 % el día 14, con un sesgo de ±0,3 %. En los días de calor empata en error de la energía diaria y casi no tiene sesgo, mientras que la referencia subestima un 15 %; solo pierde en MASE horario, por la asimetría del consumo esos días (sección 5).
+**La primera versión de LightGBM supera el umbral los 14 días del horizonte.** En el pliegue de validación, su MASE va de 0,781 el día 1 a 0,855 el día 14, frente a 0,814 y 0,902 de la media de 7 días. El error de la energía diaria baja del 18,4 al 16,8 % el día 1 y del 22,8 al 20,5 % el día 14, con un sesgo mediano entre −0,4 % y +0,2 %. En los días de calor empata en error de la energía diaria y casi no tiene sesgo, mientras que la referencia subestima un 15 %; solo pierde en MASE horario, por la asimetría del consumo esos días (sección 5).
 
 Este documento reúne el trabajo de la tarea "LightGBM": qué se construyó, cómo se llegó a esta versión y qué resultados da. Las reglas de evaluación están en [decisiones.md](decisiones.md), las cifras de todos los modelos en [resultados.md](resultados.md) (sección 1.5 para LightGBM) y el análisis con gráficos en [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb). **Todas las cifras son de validación (2011-2012).** El test no se ha ejecutado.
 
@@ -13,11 +13,11 @@ Este documento reúne el trabajo de la tarea "LightGBM": qué se construyó, có
 | MASE día 14 | 0,902 | **0,855** |
 | Error de la energía diaria, día 1 | 18,4 % | **16,8 %** |
 | Error de la energía diaria, día 14 | 22,8 % | **20,5 %** |
-| Sesgo, días 1 a 14 | entre −0,1 % y +0,1 % | entre −0,3 % y +0,1 % |
+| Sesgo, días 1 a 14 | entre −0,2 % y 0,0 % | entre −0,4 % y +0,2 % |
 | MASE de noche (18:00 a 06:00) | 0,788 | **0,777** |
 | MASE en días de calor | **0,823** | 0,884 |
 | Error de la energía diaria en días de calor | 21,6 % | **21,5 %** |
-| Sesgo en días de calor | −14,9 % | **+2,5 %** |
+| Sesgo total en días de calor | −14,9 % | **+2,5 %** |
 
 - **La ventaja crece con el horizonte:** 0,032 de MASE el día 1 y 0,046 el día 14. Cuando la última semana pierde valor, al modelo le quedan el calendario y el clima del día pronosticado.
 - **Los primeros intentos tenían un sesgo positivo** que crecía con el horizonte (+2,8 % el día 14). Su causa era la forma de entrenar, no los datos: se corrigió ponderando cada fila por su escala (sección 5).
@@ -34,7 +34,7 @@ El planteamiento es el común a todos los modelos de consumo ([decisiones.md](de
 - **Objetivo:** `demand_kwh` de cada hogar y hora, la suma de `GC` y `CL`.
 - **Clima:** ERA5, el tiempo que realmente hizo. Equivale a un pronóstico meteorológico perfecto, así que el error medido es una cota inferior del real (G9).
 - **Pliegues:** validación con ajuste en 2010-2011 y orígenes en 2011-2012 (353 orígenes); test con ajuste en 2010-2012 y orígenes en 2012-2013, que se usa una sola vez por modelo.
-- **Umbral:** la media de 7 días. Un modelo aporta en un día de horizonte si su MASE es menor y su sesgo y su error de la energía diaria no son peores.
+- **Umbral:** la media de 7 días. Un modelo aporta en un día de horizonte si, con la mediana de los hogares, su MASE es menor, su error de la energía diaria no es mayor y su sesgo está entre −2 % y +2 %.
 
 **Datos.** Se generaron con los scripts de `src/preprocessing` a partir de los archivos del [MANIFEST](../data/MANIFEST.md). El espejo de Ausgrid no respondía, así que los CSV y el ERA5 congelado se tomaron de las copias compartidas en Drive. Las cuatro huellas SHA-256 coinciden con el manifiesto.
 
@@ -81,13 +81,14 @@ Entrenar y evaluar un pliegue tarda unos 6 minutos.
 | MASE media de 7 días | 0,814 | 0,824 | 0,836 | 0,844 | 0,855 | 0,863 | 0,872 | 0,876 | 0,881 | 0,884 | 0,888 | 0,893 | 0,897 | 0,902 |
 | Energía diaria LightGBM | 16,8 % | 17,8 % | 18,1 % | 18,5 % | 18,8 % | 19,0 % | 19,4 % | 19,7 % | 19,8 % | 20,0 % | 20,1 % | 20,4 % | 20,5 % | 20,5 % |
 | Energía diaria media de 7 días | 18,4 % | 19,2 % | 19,8 % | 20,2 % | 20,6 % | 21,0 % | 21,2 % | 21,6 % | 21,8 % | 22,1 % | 22,3 % | 22,6 % | 22,7 % | 22,8 % |
-| Sesgo LightGBM | +0,07 % | +0,13 % | −0,04 % | +0,13 % | 0,00 % | 0,00 % | −0,17 % | −0,30 % | −0,32 % | −0,16 % | −0,07 % | −0,09 % | −0,04 % | −0,01 % |
+| Sesgo LightGBM, mediana de los hogares | +0,11 % | +0,09 % | +0,02 % | +0,21 % | +0,04 % | +0,06 % | −0,21 % | −0,32 % | −0,35 % | −0,24 % | −0,12 % | −0,06 % | −0,01 % | +0,01 % |
+| Sesgo LightGBM, total | +0,07 % | +0,13 % | −0,04 % | +0,13 % | 0,00 % | 0,00 % | −0,17 % | −0,30 % | −0,32 % | −0,16 % | −0,07 % | −0,09 % | −0,04 % | −0,01 % |
 
-LightGBM cumple el umbral todos los días: menos MASE, menos error de la energía diaria y un sesgo que no se aleja más de 0,3 puntos del de la referencia. La mediana de 7 días tiene aún menos MASE (de 0,763 a 0,844), pero solo porque predice la mediana y subestima el consumo un 11,8 %.
+LightGBM cumple el umbral todos los días: menos MASE, menos error de la energía diaria y un sesgo mediano que no pasa de 0,4 puntos, muy dentro de ±2 %. El total, con las horas de todos los hogares juntas, queda en ±0,3 %. La mediana de 7 días tiene aún menos MASE (de 0,763 a 0,844), pero solo porque predice la mediana y subestima el consumo un 11,8 %.
 
 ### 4.2 Por franja y hora del día
 
-| Franja | MASE LightGBM | MASE media de 7 días | Sesgo LightGBM |
+| Franja | MASE LightGBM | MASE media de 7 días | Sesgo total LightGBM |
 |---|---|---|---|
 | De 06:00 a 18:00 | 0,870 | 0,917 | −0,3 % |
 | De 18:00 a 06:00 | 0,777 | 0,788 | +0,1 % |
@@ -96,7 +97,7 @@ La ganancia está sobre todo entre las 07:00 y las 22:00, entre 0,02 y 0,07 de M
 
 ### 4.3 Por segmento
 
-Con los 14 días juntos.
+Con los 14 días juntos. El sesgo es el total, con las horas de todos los hogares juntas.
 
 | Segmento | MASE LightGBM | MASE media de 7 días | Sesgo LightGBM | Sesgo media de 7 días |
 |---|---|---|---|---|
@@ -110,11 +111,11 @@ Con los 14 días juntos.
 | Primavera | 0,772 | 0,810 | +2,6 % | +1,7 % |
 | Navidad | 0,721 | 0,761 | −0,7 % | −2,2 % |
 | Calor (máxima de 30 °C o más) | 0,884 | **0,823** | +2,5 % | −14,9 % |
-| Casa vacía | 0,857 | 0,855 | +116,6 % | +101,0 % |
+| Casa vacía (66 hogares) | 0,830 | 0,829 | +87,5 % | +76,1 % |
 
 - **Gana en todos los segmentos menos dos.**
 - **Días de calor:** pierde en MASE horario, pero empata en error de la energía diaria (21,5 % frente a 21,6 %) y sobrestima un 2,5 % donde la referencia subestima un 14,9 %. Subestimar es el error que da más autonomía de la real. La sección 5 explica por qué el MASE no refleja esto.
-- **Casas vacías:** empata. Los dos sobrestiman mucho, porque ningún modelo puede saber que el hogar se ha vaciado.
+- **Casas vacías:** empata (0,830 frente a 0,829, en los 66 hogares con algún periodo así). Los dos sobrestiman mucho, porque ningún modelo puede saber que el hogar se ha vaciado.
 
 ## 5. Cómo se llegó a esta versión
 

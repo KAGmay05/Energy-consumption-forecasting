@@ -23,7 +23,7 @@ Se eligieron en `notebooks/simulation/battery_parameters.ipynb` y están en `REA
 
 | Parámetro | Valor | Motivo |
 |---|---|---|
-| Paneles | La FV de pvlib de cada hogar, multiplicada para que la generación anual sea 2 veces su consumo anual | Con los paneles reales, que cubren un 28 % del consumo, la casa típica solo tiene suministro unas 7 horas al día |
+| Paneles | La FV de pvlib de cada hogar, multiplicada para que la generación anual sea 2 veces su consumo anual | Los paneles reales cubren un 28 % del consumo, así que casi nunca hay excedente para cargar la batería |
 | Batería | Capacidad útil de 2 días del consumo medio del hogar | Mínimo de las guías de diseño de sistemas aislados (estado del arte, sección 5.1) |
 | Profundidad de descarga | 80 % | Habitual en litio |
 | Eficiencias de carga y descarga | 0,95 y 0,95 | Estado del arte, sección 5.4 |
@@ -33,7 +33,7 @@ Se eligieron en `notebooks/simulation/battery_parameters.ipynb` y están en `REA
 | Carga inicial | Llena al empezar, en julio de 2010 | La simulación de referencia recorre todas las horas desde ahí |
 | Periodo para dimensionar | El periodo de ajuste de cada pliegue | Para no usar datos del año evaluado |
 
-Con estos valores, la casa típica tiene unos 20 días de corte al año, casi todos en invierno y en días de consumo alto. Con 2,5 veces el consumo los cortes bajan a unos 9 días, y con 2 veces y 1,5 días de batería suben a unos 31; esas dos combinaciones sirven como análisis de sensibilidad.
+Con estos valores, la casa típica tiene unos 20 días de corte al año, el 81 % de ellos en invierno (de junio a agosto) y la mayoría en días de consumo alto. Con 2,5 veces el consumo los cortes bajan a unos 9 días, y con 2 veces y 1,5 días de batería suben a unos 31; esas dos combinaciones sirven como análisis de sensibilidad.
 
 Se usa la matriz calibrada de pvlib. La física da exactamente la misma simulación, porque el factor de calibración de cada hogar se cancela al escalar la generación a un múltiplo de su consumo. El factor de los paneles se aplica dentro de la simulación, así que el conjunto de datos no cambia.
 

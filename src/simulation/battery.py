@@ -22,7 +22,7 @@ from src.features.calendar import local_date
 
 @dataclass(frozen=True)
 class BatteryConfig:
-    """Parámetros de escenario de la batería y del dimensionado (battery_parameters.ipynb, sección 7)."""
+    """Parámetros de escenario de la batería y del dimensionado (battery_parameters.ipynb, sección 6)."""
     pv_factor: float | None = 2.0      # None conserva la generación sin escalar
     battery_days: float = 2.0          # capacidad útil = battery_days × consumo diario medio
     depth_of_discharge: float = 0.8    # fracción de la capacidad nominal que se puede usar

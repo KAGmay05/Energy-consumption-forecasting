@@ -21,7 +21,7 @@ Estima la generación FV de los 300 hogares de Ausgrid con pvlib. No requiere en
 Hay dos versiones de la matriz:
 
 - **Física** (`load_pv_matrix(panel)`, la de por defecto): solo capacidad y clima. No usa ninguna medida del hogar.
-- **Calibrada** (`load_pv_matrix(panel, calibrated=True)`): la física multiplicada por un factor por hogar, estimado con la generación medida (GG) de julio de 2010 a junio de 2011. Para 2011-12 (validación) y 2012-13 (prueba) no usa ningún dato de esos años. Los 15 hogares sin factor (sección 4) quedan igual que en la física.
+- **Calibrada** (`load_pv_matrix(panel, calibrated=True)`): la física multiplicada por un factor por hogar, estimado con la generación medida (GG) de julio de 2010 a junio de 2011. Para 2011-12 (validación) y 2012-13 (test) no usa ningún dato de esos años. Los 15 hogares sin factor (sección 4) quedan igual que en la física.
 
 Para el simulador de batería sobre 2011-12 y 2012-13 se recomienda la **calibrada**, porque reduce el error entre hogares sin mirar el futuro. La física sirve cuando no se dispone de GG histórica de un hogar.
 
@@ -79,10 +79,12 @@ Rendimiento anual de julio a junio: 1.284, 1.272 y 1.352 kWh/kWp para 2010-11, 2
 
 ### 4.1 Inclinación efectiva
 
-Con los supuestos a priori (norte, 30°, 14 %) y la GG sin limpiar, la FV sobreestimaba un 8 % en todos los días, y el sesgo en días despejados iba de −7 % en verano a +27 % en invierno. Una sensibilidad usando solo 2010-11 (sesgos medianas entre hogares, en %):
+Con los supuestos a priori (norte, 30°, 14 %), la FV sobreestimaba un 7,4 % en todos los días de 2010-11, y el sesgo iba de −6,7 % en verano a +26,7 % en invierno. La sensibilidad, con solo 2010-11 y la GG sin meses anómalos (`scripts/sensitivity_generation.py`; sesgos medianos entre hogares, en %; verano e invierno con todos los días):
 
 | Inclinación | Pérdidas | Sesgo despejados | Sesgo todos | Sesgo verano | Sesgo invierno | Brecha | nRMSE |
 |---|---|---|---|---|---|---|---|
+| 30° | 14 % | 9,22 | 7,43 | −6,73 | 26,67 | 33,40 | 0,13 |
+| 30° | 22 % | −0,96 | −2,63 | −15,48 | 14,84 | 30,32 | 0,13 |
 | 20° | 14 % | 4,34 | 5,24 | −3,03 | 15,39 | 18,42 | 0,13 |
 | 15° | 14 % | 0,72 | 3,03 | −1,96 | 8,32 | 10,28 | 0,13 |
 | 20° | 18 % | −0,53 | 0,31 | −7,57 | 9,98 | 17,56 | 0,13 |
@@ -90,7 +92,7 @@ Con los supuestos a priori (norte, 30°, 14 %) y la GG sin limpiar, la FV sobree
 | **10°** | **14 %** | **−3,68** | **0,34** | **−1,37** | **0,45** | **1,82** | **0,13** |
 | 10° | 18 % | −8,18 | −4,36 | −5,99 | −4,27 | 1,72 | 0,14 |
 
-Cualquier azimut distinto del norte empeoró el nRMSE (0,14 a 0,17). Subir las pérdidas al 22 % corrige el nivel pero no la estacionalidad. Se adoptó 10° al norte con 14 % de pérdidas. Los 10° absorben la mezcla de tejados poco inclinados, orientaciones distintas y sombras; no describen una inclinación física.
+Con 10° y 14 %, cualquier azimut distinto del norte empeora el nRMSE: 0,14 con 45° hacia el este o el oeste y 0,16 con el este o el oeste, frente a 0,13 al norte. Con 30°, subir las pérdidas al 22 % corrige el nivel (−1,0 % en días despejados) pero no la estacionalidad: la brecha entre invierno y verano sigue en 30 puntos. Se adoptó 10° al norte con 14 % de pérdidas. Los 10° absorben la mezcla de tejados poco inclinados, orientaciones distintas y sombras; no describen una inclinación física.
 
 ### 4.2 Meses anómalos de GG
 
@@ -98,11 +100,13 @@ Cualquier azimut distinto del norte empeoró el nRMSE (0,14 a 0,17). Subir las p
 
 Se excluyen los meses en que el cociente mensual GG / FV física de un hogar baja de la mitad o sube del doble de su mediana (`anomalous_generation_mask`, `clean_generation`). Para el factor, la mediana se calcula solo con 2010-11. Se excluye el 2,03 % de las horas de GG, en 60 hogares.
 
+La regla se ideó viendo un caso de 2012-13, que es el año de test ([decisiones.md](decisiones.md), sección 2): sin ella, el hogar 92 salía con +298 % de sesgo ese año. Además, al validar, la mediana de cada hogar se calcula con todos los meses, también los de 2012-13. No afecta a la evaluación del consumo, porque GG no se pronostica y la matriz calibrada solo usa 2010-11, pero las cifras de 2012-13 de la sección 5 no son del todo independientes de esta regla.
+
 ### 4.3 Factor por hogar
 
 `src/generation/calibration.py` estima, para cada hogar, el cociente entre la GG y la FV física de todos los días de julio de 2010 a junio de 2011, sin los meses anómalos. Los factores se guardan en `data/processed/pv_home_factors.parquet`. Un hogar con menos de 20 días válidos queda con factor 1,0 (15 hogares: los de `gg_unreliable` en todas sus filas). Percentiles 5, 25, 50, 75 y 95 del factor: 0,746; 0,910; 0,997; 1,073; 1,145.
 
-Se calculó con todos los días y no solo con los despejados, porque deja el sesgo medio cercano a cero en lo que ve la simulación (con los despejados, el sesgo en todos los días era de +5 %).
+Se calculó con todos los días y no solo con los despejados, porque deja el sesgo medio cercano a cero en lo que ve la simulación (con los despejados, el sesgo en todos los días era de +4,9 % en 2011-12 y +5,3 % en 2012-13; `scripts/calibration_experiment.py`).
 
 ## 5. Validación
 
@@ -110,9 +114,9 @@ Se valida contra `gg_kwh`, sin las horas marcadas con `gg_unreliable`, las que n
 
 **Alineación horaria.** Comparar la FV en t con GG en t + k da el menor error en k = 0 (nRMSE 0,130, frente a 0,164 y 0,169 con ±1 y 0,240 y 0,246 con ±2).
 
-**Sesgo (percentil 10 / mediana / percentil 90, en %).** 2011 es el año de calibración; 2012 y 2013 validan.
+**Sesgo (percentil 10 / mediana / percentil 90, en %).** Los años van de julio a junio. La inclinación y el factor se fijaron con 2010-11. 2011-12 es el año de validación y 2012-13 el de test ([decisiones.md](decisiones.md), sección 2): con ellos no se eligió ningún parámetro, salvo la regla de meses anómalos (sección 4.2). Las filas de la física salen de `scripts/validate_generation.py` y las de la calibrada, de `scripts/calibration_experiment.py`.
 
-| Matriz | Días | 2012 | 2013 |
+| Matriz | Días | 2011-12 | 2012-13 |
 |---|---|---|---|
 | Física | todos | −11,1 / 1,2 / 25,5 | −10,3 / 1,3 / 24,6 |
 | Calibrada | todos | −2,1 / 0,4 / 3,7 | −2,7 / 0,8 / 4,9 |
@@ -145,4 +149,5 @@ El nRMSE mediano es 0,13 en todos los casos, y 0,12 para la calibrada en días d
 | `src/generation/validation.py` | Días despejados, meses anómalos y métricas |
 | `scripts/validate_generation.py` | Validación completa por año, estación, hora y hogar |
 | `scripts/sensitivity_generation.py` | Sensibilidad a inclinación, azimut y pérdidas con 2010-11 |
-| `notebooks/generation_pvlib.ipynb` | Validación con gráficos |
+| `scripts/calibration_experiment.py` | Factor con días despejados o con todos los días, y sesgo de la matriz calibrada |
+| `notebooks/generacion_pvlib.ipynb` | Validación con gráficos |

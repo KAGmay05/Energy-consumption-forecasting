@@ -54,7 +54,7 @@ La `GG` (generación bruta) de Ausgrid se mide con un contador bruto que registr
 
 **Cómo se usó.** La validación ([generacion.md](../modelado/generacion.md#5-validación)) compara con GG solo en días despejados según ERA5, no según GG, para no razonar en círculo. Excluye las horas de `gg_unreliable` y los meses anómalos (G17). No se sabe si GG es AC o DC; el factor por hogar lo absorbe (G16).
 
-**Magnitud:** cuantificada. En días despejados de 2012 y 2013, la FV calibrada queda con un sesgo mediano de −2,4 % y −2,3 % respecto a GG. Sin calibrar, el sesgo entre hogares va de −16 % a +30 % (percentiles 10 y 90).
+**Magnitud:** cuantificada. En días despejados de 2011-12 y 2012-13, la FV calibrada queda con un sesgo mediano de −2,4 % y −2,3 % respecto a GG. Sin calibrar, el sesgo entre hogares va de −16 % a +30 % (percentiles 10 y 90).
 
 ## G4 — Consumo propio del inversor
 
@@ -147,7 +147,7 @@ A los clientes 68, 95, 161, 187, 248, 272, 284, 289, 293 y 294 les faltan las fi
 
 ## G16 — Orientación, inclinación y pérdidas de cada instalación
 
-Ausgrid da la capacidad instalada (`generator_capacity_kwp`) de cada hogar, pero no la orientación, la inclinación, el sombreado ni las pérdidas. Todos los hogares comparten los mismos parámetros en pvlib. Con los valores a priori (norte, 30°, 14 % de pérdidas), la FV sobreestimaba un 8 % y el sesgo en días despejados iba de −7 % en verano a +27 % en invierno. Se trata en dos pasos:
+Ausgrid da la capacidad instalada (`generator_capacity_kwp`) de cada hogar, pero no la orientación, la inclinación, el sombreado ni las pérdidas. Todos los hogares comparten los mismos parámetros en pvlib. Con los valores a priori (norte, 30°, 14 % de pérdidas), la FV sobreestimaba un 7,4 % en 2010-11 y el sesgo iba de −6,7 % en verano a +26,7 % en invierno. Se trata en dos pasos:
 
 1. Una inclinación efectiva de 10°, elegida con una sensibilidad sobre 2010-11, que absorbe la mezcla de tejados, orientaciones y sombras.
 2. Un factor por hogar, estimado con GG de 2010-11 y aplicado a 2011-2013 (matriz calibrada). La matriz física, que no usa GG, se conserva.

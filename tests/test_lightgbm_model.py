@@ -139,6 +139,10 @@ def test_invalid_config():
         Config(target="ancla", log_target=True)
     with pytest.raises(ValueError):
         Config(sensitivity_method="otro")
+    with pytest.raises(ValueError):
+        Config(target_column="otra")
+    with pytest.raises(ValueError):
+        Config(target_column="gc_kwh", target="ancla")
 
 
 def test_cl_history_features(weather):
@@ -256,3 +260,34 @@ def test_climate_slopes_recover_heat_response():
     assert slopes["pend_calor"][0] > 2 * slopes["pend_calor"][2] > 0
     assert slopes["pend_calor"][1] == pytest.approx(0.0, abs=0.005)
     assert np.allclose(slopes["pend_frio"], 0.0, atol=0.005)
+
+
+def test_humidity_features():
+    """La humedad entra con su media del día local y solo si se pide en Config."""
+    import dataclasses
+
+    hours = hour_calendar(STAMPS)
+    temperature = pd.Series(20.0, index=STAMPS)
+    humidity = pd.Series(np.where(hours["hora_local"].to_numpy() < 12, 40.0, 80.0), index=STAMPS)
+    weather = weather_features(temperature, humidity)
+    assert np.allclose(weather["humedad_media_dia"].iloc[24 * 10: 24 * 20], 60.0)
+    assert "humedad" not in SMALL.features
+    config = dataclasses.replace(SMALL, use_humidity=True)
+    assert {"humedad", "humedad_media_dia"} <= set(config.features)
+
+
+def test_target_column_trains_on_one_part(weather):
+    """Con target_column, el objetivo es esa columna dividida por la escala del consumo total."""
+    import dataclasses
+
+    hours = hour_calendar(STAMPS)
+    cl = np.where(hours["hora_local"].to_numpy() < 3, 2.0, 0.0)
+    frame = pd.DataFrame({"customer": 1, "timestamp_utc": STAMPS, "demand_kwh": 1.0 + cl, "gc_kwh": 1.0,
+                          "cl_kwh": cl})
+    panel = build_panel(frame, ["demand_kwh", "gc_kwh", "cl_kwh"])
+    parts = {}
+    for column in ("demand_kwh", "gc_kwh", "cl_kwh"):
+        config = dataclasses.replace(SMALL, target_column=column, row_fraction=1.0)
+        parts[column] = training_data(panel, FOLD, weather, config)[1]
+    assert np.allclose(parts["gc_kwh"] + parts["cl_kwh"], parts["demand_kwh"])
+    assert parts["gc_kwh"].std() < 1e-6

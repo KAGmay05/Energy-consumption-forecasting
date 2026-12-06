@@ -158,6 +158,8 @@ La escala se toma relativa a la del hogar, para que los hogares que más consume
 | Pérdida Tweedie (potencia 1,5) | 0,780 / 0,847 | −1,3 % / −1,0 % | Algo menos de MASE y mejor con calor (0,86), pero subestima en todo el horizonte |
 | Aprender la corrección sobre la media de 7 días (ancla) | 0,793 / 0,863 | +0,1 % / 0,0 % | Mejoras de milésimas; se prefiere lo más simple |
 | 127 hojas, o 255 con un mínimo de 1.000 filas por hoja | ±0,004 de MASE | — | No cambia el resultado |
+| Humedad relativa de la hora y media del día (`use_humidity=True`) | 0,790 / 0,859 | mediano entre +0,1 % y +0,5 % | Empeora un poco, como anticipaba el EDA (5.5): no aporta en Sídney |
+| `GC` y `CL` con un modelo cada uno, sumados (`target_column`) | 0,805 / 0,871 | mediano entre +1,5 % y +1,9 % | Peor en todo, también de noche (0,804), y no corrige la subestimación de las horas del `CL` |
 
 L1, `log1p` y Tweedie bajan el MASE a cambio de subestimar el consumo. Subestimar da a la batería más autonomía de la real, así que se mantiene L2.
 
@@ -173,6 +175,10 @@ La causa está en la métrica. Con calor, el consumo de cada hora es muy asimét
 
 - **L1, que predice la mediana,** tiene un MASE con calor de 0,77, mejor que la referencia, pero subestima un 19 %.
 - **En la energía diaria,** que es lo que suma la batería, LightGBM empata con la referencia (21,5 % frente a 21,6 %) y su sesgo es de +2,5 % frente a −14,9 %.
+
+**Las horas del `CL`.** En los 128 hogares con `CL` se toman como sus horas las del día en que su `CL` medio del periodo de ajuste es al menos el 25 % de su consumo medio. En esas horas LightGBM subestima un 3,1 % y en las demás sobrestima un 2,2 % (sesgo mediano), mientras que la media de 7 días queda cerca de 0 en las dos. Aun así tiene menos MASE en ellas (1,24 frente a 1,26), y en la energía del día los dos errores se compensan. Es la condición que la pregunta 4 ponía para probar `GC` y `CL` por separado: se probó y no lo corrige (−3,6 %), así que queda como limitación conocida.
+
+**Temperaturas por encima de las del entrenamiento.** Ningún día de validación supera la máxima del periodo de ajuste (40,6 °C), así que no se puede medir. En los días de 35 a 40,6 °C, los más calurosos que hay, LightGBM sobrestima un 5,2 % y la media de 7 días subestima un 24,9 % (sesgo total), con MASE de 1,00 y 0,85. Por encima de 40,6 °C un árbol no extrapola: repite la respuesta de la hoja más alta, así que con más calor el pronóstico probablemente se quedaría corto. En el año de test sí habrá días así (la ola de calor de enero de 2013), y se verá entonces. La primera versión no les da tratamiento especial.
 
 ## 6. Qué usa el modelo
 
@@ -203,10 +209,10 @@ Están en [decisiones.md](decisiones.md), sección 9, con su justificación.
 |---|---|
 | 2. Transformación `log1p` | Sin transformar: con `log1p` el modelo subestima un 9 % |
 | 3. Función de pérdida | L2 sobre el consumo normalizado, con cada fila ponderada por su escala relativa a la del hogar. Tweedie y L1 subestiman |
-| 4. Carga controlada | Se predice `demand_kwh`; el modelo recibe además el `CL` del último día y su media de 7 días |
+| 4. Carga controlada | Se predice `demand_kwh`; el modelo recibe además el `CL` del último día y su media de 7 días. Predecir `GC` y `CL` por separado empeora |
 | 5. Diferencias entre hogares | Modelo global normalizado por la media de 28 días, con el identificador del hogar y su respuesta al calor y al frío |
-| 10. Variables meteorológicas | Las de la hora y el día pronosticados, más la temperatura de los 7 días anteriores y su diferencia, en lugar de la estación |
-| 11. Días de calor | Se aceptan: empatan en energía diaria con mucho menos sesgo, y la diferencia de MASE horario viene de la asimetría del consumo, no del modelo. Las temperaturas fuera de rango no tienen tratamiento especial |
+| 10. Variables meteorológicas | Las de la hora y el día pronosticados, más la temperatura de los 7 días anteriores y su diferencia, en lugar de la estación. Sin humedad, que empeora |
+| 11. Días de calor | Se aceptan: empatan en energía diaria con mucho menos sesgo, y la diferencia de MASE horario viene de la asimetría del consumo, no del modelo. Las temperaturas fuera de rango no tienen tratamiento especial: en validación no hay ninguna |
 
 También se añadió una regla general: si una parte del periodo de ajuste se reserva para elegir hiperparámetros, el modelo se reentrena después con el periodo entero.
 
@@ -219,7 +225,7 @@ Todo está en la rama `feat/lightgbm`:
 | [src/models/lightgbm_model.py](../../src/models/lightgbm_model.py) | Retardos relativos al origen, entrenamiento, pronóstico, evaluación y guardado |
 | [src/features/weather.py](../../src/features/weather.py) | Variables de clima de cada hora, comunes a los modelos que usan ERA5 |
 | [src/features/climate_response.py](../../src/features/climate_response.py) | Respuesta de cada hogar al calor y al frío (umbral y pendientes) |
-| [tests/test_lightgbm_model.py](../../tests/test_lightgbm_model.py) | 17 pruebas con datos sintéticos, entre ellas que ninguna variable lee consumo posterior al origen |
+| [tests/test_lightgbm_model.py](../../tests/test_lightgbm_model.py) | 19 pruebas con datos sintéticos, entre ellas que ninguna variable lee consumo posterior al origen |
 | [notebooks/modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb) | Análisis con gráficos: error por paso y día, sesgo, segmentos, importancia y SHAP |
 | [resultados.md](resultados.md) y [decisiones.md](decisiones.md) | Cifras en las tablas comunes y decisiones de la sección 9 |
 | `requirements.txt` | Añade `lightgbm` |

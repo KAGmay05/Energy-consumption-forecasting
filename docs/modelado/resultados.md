@@ -139,6 +139,8 @@ Se descartaron:
 
 - **Aprender la corrección sobre la media de 7 días (ancla):** mejoras de milésimas.
 - **Más hojas (127, o 255 con un mínimo de 1.000 filas por hoja):** el MASE apenas cambia (±0,004).
+- **Humedad** (de la hora y media del día): MASE de 0,790 el día 1 y 0,859 el día 14, algo peor.
+- **`GC` y `CL` con un modelo cada uno, sumados:** MASE de 0,805 y 0,871, noche de 0,804 y sesgo mediano de +1,5 % a +1,9 %. Tampoco corrige las horas del `CL` (ver abajo).
 - **Otras pérdidas.** Con L1 o con el objetivo transformado con `log1p`, el modelo predice algo cercano a la mediana: el MASE baja mucho (0,72 y 0,75 el día 1), pero subestima el consumo un 17 % y un 9 %, como la mediana de 7 días. Tweedie (potencia 1,5) tiene un MASE algo menor (0,847 el día 14) y es mejor con calor (0,86, sesgo −0,4 %), pero subestima un 1 % en todo el horizonte. Las tres dan más autonomía de la real, así que se mantiene L2.
 
 | Pérdida | MASE día 1 | MASE día 14 | Sesgo día 1 | Sesgo día 14 | MASE con calor |
@@ -150,6 +152,10 @@ Se descartaron:
 - **Deriva del nivel o reversión a la media distinta entre años, como causas del sesgo:** el consumo frente a la media de 7 días es plano en los dos años y la reversión es parecida.
 
 **Días de calor.** MASE de 0,88 frente a 0,82 de la media de 7 días, pero el mismo error de la energía diaria (21,5 % frente a 21,6 %) y un sesgo de +2,5 % frente a −14,9 %. Con calor el consumo de cada hora es muy asimétrico: la mayoría de los hogares apenas cambia y unos pocos se disparan, así que acertar la media cuesta error absoluto horario. L1, que predice la mediana, tiene un MASE de 0,77 esos días y subestima un 19 %. Ningún cambio en el modelo movió ese MASE: la respuesta del hogar como pendiente con contracción da 0,88, y la temperatura por zona no se probó porque los hogares de Sídney salen peor que los de fuera.
+
+**Las horas del `CL`.** En los 128 hogares con `CL` se toman como sus horas las del día en que su `CL` medio del periodo de ajuste es al menos el 25 % de su consumo medio. En esas horas LightGBM subestima un 3,1 % y en las demás sobrestima un 2,2 % (sesgo mediano), mientras que la media de 7 días queda cerca de 0 en las dos. Aun así tiene menos MASE en ellas (1,24 frente a 1,26), y en la energía del día los dos errores se compensan. Es la condición que la pregunta 4 ponía para probar `GC` y `CL` por separado: se probó y no lo corrige (−3,6 %), así que queda como limitación conocida.
+
+**Temperaturas por encima de las del entrenamiento.** Ningún día de validación supera la máxima del periodo de ajuste (40,6 °C), así que no se puede medir. En los días de 35 a 40,6 °C, los más calurosos que hay, LightGBM sobrestima un 5,2 % y la media de 7 días subestima un 24,9 % (sesgo total), con MASE de 1,00 y 0,85. Por encima de 40,6 °C un árbol no extrapola: repite la respuesta de la hoja más alta, así que con más calor el pronóstico probablemente se quedaría corto. En el año de test sí habrá días así (la ola de calor de enero de 2013), y se verá entonces. La primera versión no les da tratamiento especial.
 
 **Pendiente.**
 

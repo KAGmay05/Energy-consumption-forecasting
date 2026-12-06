@@ -55,7 +55,7 @@ from src.evaluation.splits import FOLDS, HISTORY_DAYS, HORIZON_DAYS, MAX_STEPS, 
 from src.features.calendar import LOCAL_TZ, hour_calendar
 from src.features.climate_response import (SENSITIVITY_FEATURES, SLOPE_FEATURES, climate_sensitivity,
                                            climate_slopes)
-from src.features.weather import WEATHER_FEATURES, load_weather_features
+from src.features.weather import HUMIDITY_FEATURES, WEATHER_FEATURES, load_weather_features
 from src.models.baselines import recent_hours, repeat_over_horizon
 
 LAG_DAYS = 7
@@ -68,6 +68,7 @@ TEMPERATURE_HISTORY_FEATURES = ["temp_previa_7d", "dif_temp"]
 CL_FEATURES = ["cl_lag_dia_1", "cl_media_7_dias"]
 SENSITIVITY_METHODS = ("umbral", "pendiente")
 TARGETS = ("ratio", "ancla")
+TARGET_COLUMNS = ("demand_kwh", "gc_kwh", "cl_kwh")
 
 
 @dataclass
@@ -97,6 +98,8 @@ class Config:
     use_climate_sensitivity: bool = True
     sensitivity_method: str = "umbral"
     target: str = "ratio"
+    target_column: str = "demand_kwh"
+    use_humidity: bool = False
     weight_power: float = 1.0
     weight_by_customer: bool = True
     origin_chunk: int = 20
@@ -110,6 +113,10 @@ class Config:
         if self.sensitivity_method not in SENSITIVITY_METHODS:
             raise ValueError(f"Método de sensibilidad desconocido: {self.sensitivity_method}. "
                              f"Opciones: {SENSITIVITY_METHODS}")
+        if self.target_column not in TARGET_COLUMNS:
+            raise ValueError(f"Columna objetivo desconocida: {self.target_column}. Opciones: {TARGET_COLUMNS}")
+        if self.target_column != "demand_kwh" and self.target != "ratio":
+            raise ValueError("target_column distinta de demand_kwh solo se puede usar con target='ratio'")
         if self.weight_power < 0:
             raise ValueError("weight_power no puede ser negativo")
 
@@ -121,7 +128,8 @@ class Config:
         if self.use_climate_sensitivity:
             extra = [*extra, *(SENSITIVITY_FEATURES if self.sensitivity_method == "umbral" else SLOPE_FEATURES)]
         extra = [*extra, "hogar"] if self.use_customer else extra
-        return [*calendar, *WEATHER_FEATURES, *HISTORY_FEATURES, *extra]
+        weather = [*WEATHER_FEATURES, *HUMIDITY_FEATURES] if self.use_humidity else WEATHER_FEATURES
+        return [*calendar, *weather, *HISTORY_FEATURES, *extra]
 
 
 # ── Variables ─────────────────────────────────────────────────────────
@@ -139,7 +147,8 @@ def target_features(grid, weather):
     """Calendario y clima de cada hora pronosticada: dict nombre -> (orígenes, MAX_STEPS), NaN fuera del horizonte."""
     targets = pd.DatetimeIndex(grid.target_utc[grid.in_horizon]).tz_localize("UTC")
     hours = hour_calendar(targets)
-    climate = weather[WEATHER_FEATURES].reindex(targets.tz_convert(None))
+    climate_columns = [name for name in [*WEATHER_FEATURES, *HUMIDITY_FEATURES] if name in weather]
+    climate = weather[climate_columns].reindex(targets.tz_convert(None))
     if climate.isna().any().any():
         raise ValueError("Falta el clima de alguna hora pronosticada")
     previous = weather["temp_media_168h"].reindex(grid.origins.tz_convert(None)).to_numpy()
@@ -154,7 +163,7 @@ def target_features(grid, weather):
         "festivo": hours["festivo"].to_numpy(),
         "navidad": hours["navidad"].to_numpy(),
         "estacion": hours["estacion"].cat.codes.to_numpy(),
-        **{name: climate[name].to_numpy() for name in WEATHER_FEATURES},
+        **{name: climate[name].to_numpy() for name in climate_columns},
         "temp_previa_7d": previous,
     }
     result = {}
@@ -270,7 +279,9 @@ def training_data(panel, fold, weather, config, origins=None):
     for origins in chunks(len(grid.origins), config.origin_chunk):
         chunk = subgrid(grid, origins)
         X, scale = build_features(panel, chunk, weather, config)
-        y = gather(panel, "demand_kwh", chunk) / scale[:, :, None] - anchor(X, config)
+        # La escala es siempre la del consumo total: con target_column="gc_kwh" o "cl_kwh" el modelo
+        # predice esa parte en las mismas unidades, y los dos pronósticos se suman.
+        y = gather(panel, config.target_column, chunk) / scale[:, :, None] - anchor(X, config)
         if config.log_target:
             y = np.log1p(y)
         keep = chunk.in_horizon[None] & np.isfinite(y)

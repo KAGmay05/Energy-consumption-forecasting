@@ -6,8 +6,8 @@ Cada pliegue se dimensiona solo con su periodo de ajuste. La simulación recorre
 desde julio de 2010 con la batería llena al empezar, y los resultados se resumen para el periodo
 evaluado. Los parámetros son los de REAL_DATA_CONFIG (notebooks/simulation/battery_parameters.ipynb).
 
-Si no se pasa una matriz de generación, se usa la generación medida (gg_kwh), sin los hogares ni
-las horas con generación no fiable. Así se hizo la primera simulación, antes de tener pvlib.
+Las funciones también aceptan la generación medida (gg_kwh) si no se les pasa una matriz: en ese
+caso se excluyen los hogares y las horas con generación no fiable.
 
 Ejecutar con ``python -m src.simulation.real_data`` para guardar los resultados diarios de
 validación y test, con pvlib, en data/results/battery/.

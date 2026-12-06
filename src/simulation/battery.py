@@ -4,8 +4,8 @@ Convierte el consumo y la generación de cada hogar en la evolución de la energ
 energía no servida y la generación recortada (estado del arte, sección 5.4). Los parámetros se
 eligieron en notebooks/simulation/battery_parameters.ipynb.
 
-Los hogares de Ausgrid no tienen batería y sus paneles son pequeños (G1), así que cada hogar se
-simula como si estuviera diseñado para vivir aislado:
+Los hogares de Ausgrid no tienen batería (G1) y sus paneles cubren solo una parte del consumo, así
+que cada hogar se simula como si estuviera diseñado para vivir aislado:
 
 - la batería guarda battery_days días de su consumo medio;
 - la generación se multiplica para que la anual sea pv_factor veces su consumo anual.
@@ -60,7 +60,7 @@ class Sizing:
     e_min: np.ndarray           # energía mínima: la batería no baja de aquí
     e_max: np.ndarray           # capacidad nominal: la batería no sube de aquí
     charge_limit: np.ndarray    # excedente máximo usado para cargar la batería en una hora
-    pv_scale: np.ndarray        # factor por el que se multiplica la generación medida
+    pv_scale: np.ndarray        # factor por el que se multiplica la generación de entrada
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,7 @@ class SimulationResult:
     la batería conserva su carga y unserved y clipped son NaN.
     """
     load: np.ndarray        # consumo simulado: consumo medido + inversor
-    pv: np.ndarray          # generación simulada: generación medida × pv_scale
+    pv: np.ndarray          # generación simulada: generación de entrada × pv_scale
     energy: np.ndarray
     unserved: np.ndarray    # consumo que no se pudo cubrir
     clipped: np.ndarray     # generación que no se pudo aprovechar
@@ -94,8 +94,8 @@ def size_households(demand, generation, fit_mask, config=DEFAULT_CONFIG):
     """Calcula los tamaños de cada hogar usando solo horas válidas de fit_mask.
 
     demand y generation son matrices hogar × hora en kWh, sin el inversor ni el factor de paneles.
-    El dimensionado usa las horas con ambos valores observados. Los intervalos de GG marcados
-    como poco fiables deben representarse como NaN antes de llamar a esta función.
+    El dimensionado usa las horas que tienen los dos valores. Las horas sin generación fiable
+    deben llegar como NaN.
     """
     demand = np.asarray(demand, dtype=float)
     generation = np.asarray(generation, dtype=float)

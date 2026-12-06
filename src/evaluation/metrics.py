@@ -1,13 +1,19 @@
 """Métricas de los modelos de consumo (docs/modelado/decisiones.md, sección 3).
 
 Los pronósticos son matrices (hogares, orígenes, MAX_STEPS) alineadas con un ForecastGrid, y la
-máscara de evaluation_mask indica qué horas cuentan. Cada métrica se calcula primero en cada hogar
-y después se resume entre hogares:
+máscara de evaluation_mask indica qué horas cuentan.
+
+Se calculan en cada hogar y después se resumen entre hogares:
 
 - mase_mediana y mase_media: mediana y media del MASE de los hogares.
-- mae_kwh: error absoluto medio de todas las horas juntas, en kWh.
 - sesgo_mediana: mediana del sesgo de los hogares, en %.
-- sesgo_total: sesgo de todas las horas juntas, en %.
+
+Son agregadas: juntan las horas de todos los hogares, así que pesan más los que más consumen:
+
+- mae_kwh: error absoluto medio de todas las horas, en kWh.
+- sesgo_total: sesgo de todas las horas, en %.
+
+Las de la energía diaria se describen en summarize_daily_energy.
 
 El sesgo es (Σ pronóstico − Σ real) / Σ real: positivo si el modelo sobrestima el consumo.
 """

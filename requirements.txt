@@ -11,6 +11,9 @@ retry-requests>=2.0
 matplotlib>=3.8
 holidays>=0.50
 
+# Models
+lightgbm>=4.3
+
 # Photovoltaic generation
 pvlib>=0.11
 

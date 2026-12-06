@@ -15,9 +15,12 @@ from src.generation.pv import specific_yield
 from src.generation.validation import (clear_days, home_metrics, hours_in_days,
                                        local_day_ids, clean_generation)
 
-TILTS = (10, 15, 20)
-AZIMUTHS = (0,)  # pvlib: 0 = norte, 90 = este
-DC_LOSSES = (0.14, 0.18)
+TILTS = (10, 15, 20, 30)  # 30°: el supuesto a priori
+DC_LOSSES = (0.14, 0.18, 0.22)
+AZIMUTHS = (45, 90, 270, 315)  # pvlib: 0 = norte, 90 = este, 270 = oeste
+# Inclinación y pérdidas al norte, y los demás azimuts con la configuración elegida (10°, 14 %).
+CONFIGS = [*((tilt, 0, losses) for tilt, losses in product(TILTS, DC_LOSSES)),
+           *((10, azimuth, 0.14) for azimuth in AZIMUTHS)]
 CALIBRATION_YEAR = 2011  # año julio-junio que termina en 2011
 
 
@@ -39,7 +42,7 @@ def main():
     clear = hours_in_days(clear_days(weather), panel.timestamps) & in_year
 
     rows = []
-    for tilt, azimuth, losses in product(TILTS, AZIMUTHS, DC_LOSSES):
+    for tilt, azimuth, losses in CONFIGS:
         config = replace(DEFAULT_CONFIG, surface_tilt=tilt, surface_azimuth=azimuth, dc_losses=losses)
         pv = pv_matrix(panel, specific_yield(weather, config), capacities)
         gg = clean_generation(panel, pv)

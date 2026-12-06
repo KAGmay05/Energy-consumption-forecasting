@@ -2,7 +2,7 @@
 
 Proyecto de aprendizaje automático para predecir el consumo de portadores energéticos y estimar cuánto dura la autonomía energética a partir de la capacidad fotovoltaica y los datos meteorológicos.
 
-**Estado (diciembre de 2026).** Los datos están preparados, los modelos de referencia evaluados en validación y la generación FV con pvlib validada. La simulación de la batería y la métrica de cadena están hechas. Lo siguiente es LightGBM (paso 2 del [Plan](Plan.md#5-orden-de-implementación)). Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
+**Estado (diciembre de 2026).** Los datos están preparados, los modelos de referencia evaluados en validación y la generación FV con pvlib validada. La simulación de la batería y la métrica de cadena están hechas. Lo siguiente es LightGBM (paso 2 del [Plan](Plan.md#5-orden-de-implementación)). Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md) las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
 
 - [Mapa del proyecto](#mapa-del-proyecto)
 - [Cómo preparar los datos](#cómo-preparar-los-datos)
@@ -42,7 +42,8 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Datos | [final_dataset.ipynb](notebooks/preprocessing/final_dataset.ipynb) | Descripción del conjunto final: filas, columnas, marcas de calidad y notas de uso |
 | Modelado | [forecasting_eda.ipynb](notebooks/models/forecasting_eda.ipynb) | Análisis exploratorio para el pronóstico de la demanda (solo 2010-2011 y 2011-2012; 2012-2013 se reserva para el test): calendario, distribución del consumo, diferencias entre hogares, estacionalidades, dependencia temporal y relación con el clima. Sus preguntas abiertas se responden en [decisiones.md](docs/modelado/decisiones.md), sección 9 |
 | Modelado | [baselines.ipynb](notebooks/models/baselines.ipynb) | Modelos de referencia y umbral de medición |
-| Generación | [generation_pvlib.ipynb](notebooks/generation/generation_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
+| Modelado | [modelo_lightgbm.ipynb](notebooks/models/modelo_lightgbm.ipynb) | LightGBM frente al umbral: error por paso y por día, sesgo, segmentos e importancia de las variables con SHAP |
+| Generación | [generacion_pvlib.ipynb](notebooks/generation/generacion_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
 | Simulación | [battery_parameters.ipynb](notebooks/simulation/battery_parameters.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
 | Simulación | [battery_simulation_walkthrough.ipynb](notebooks/simulation/battery_simulation_walkthrough.ipynb) | Recorrido de la simulación con tres casas y cinco días de invierno: tamaños, batería hora a hora y resumen diario |
 | Simulación | [chain_metric.ipynb](notebooks/simulation/chain_metric.ipynb) | Métrica de cadena: el error de la media de 7 días medido en horas con suministro, por día de horizonte, según haya o no cortes y por mes |
@@ -58,7 +59,7 @@ notebooks/           Análisis, con una subcarpeta por cada carpeta de src/:
   generation/        Generación FV
   simulation/        Simulación de la batería
 src/preprocessing/   Preparación de los datos
-src/features/        Calendario y marcas
+src/features/        Calendario, clima y marcas
 src/evaluation/      Pliegues, métricas y segmentos
 src/models/          Modelos
 src/generation/      Generación FV con pvlib, calibración y validación
@@ -77,8 +78,8 @@ data/                Datos y resultados. No se suben a git
 | Un modelo de consumo | Código en `src/models/`, pruebas en `tests/`, cuaderno `notebooks/models/modelo_<nombre>.ipynb` y sus cifras en [resultados.md](docs/modelado/resultados.md#3-cómo-añadir-un-modelo) |
 | Variables que usan varios modelos | `src/features/` |
 | Una decisión que afecta a varios modelos | [decisiones.md](docs/modelado/decisiones.md). Si solo afecta a uno, en su cuaderno |
-| La generación FV | `src/generation/`, `notebooks/generation/<nombre>.ipynb` y `docs/modelado/generacion.md` |
-| La batería y Monte Carlo | `src/simulation/`, `notebooks/simulation/<nombre>.ipynb` y `docs/modelado/simulacion.md` |
+| La generación FV | `src/generation/`, `notebooks/generation/generacion_<nombre>.ipynb` y `docs/modelado/generacion.md` |
+| La batería y Monte Carlo | `src/simulation/`, `notebooks/simulation/simulacion_<nombre>.ipynb` y `docs/modelado/simulacion.md` |
 | Un archivo de datos | [MANIFEST.md](docs/data/MANIFEST.md) |
 | Una carencia de los datos | [gaps.md](docs/data/gaps.md), con el número siguiente (G18, G19...) |
 
@@ -159,7 +160,7 @@ panel = load_panel(columns=("demand_kwh",))
 pv = load_pv_matrix(panel, calibrated=True)  # kWh por hora, (hogares, horas), igual que demand_kwh
 ```
 
-La matriz física (sin `calibrated=True`) no usa ninguna medida de los hogares. El contrato, los supuestos y la validación están en [generacion.md](docs/modelado/generacion.md). Para repetir la validación: `python -m scripts.validate_generation`, o el cuaderno [generation_pvlib.ipynb](notebooks/generation/generation_pvlib.ipynb).
+La matriz física (sin `calibrated=True`) no usa ninguna medida de los hogares. El contrato, los supuestos y la validación están en [generacion.md](docs/modelado/generacion.md). Para repetir la validación: `python -m scripts.validate_generation`, o el cuaderno [generacion_pvlib.ipynb](notebooks/generation/generacion_pvlib.ipynb).
 
 ## Cómo se simula la batería
 
@@ -189,6 +190,8 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 |---|---|
 | `src/features/calendar.py` | Hora local y estándar, festivos de NSW, Navidad, tipo de día y estación |
 | `src/features/vacancy.py` | Marca de casa vacía, solo para evaluar |
+| `src/features/weather.py` | Clima de cada hora a partir de ERA5: temperatura, media y máxima del día, grados de frío y de calor |
+| `src/features/climate_response.py` | Respuesta de cada hogar al calor y al frío en el periodo de ajuste |
 | `src/evaluation/panel.py` | Matrices hogar × hora a partir de `ausgrid_era5_joined.parquet` |
 | `src/evaluation/splits.py` | Pliegues, orígenes, horizonte y horas que se evalúan |
 | `src/evaluation/segments.py` | Segmentos: tipo de día, estación, Navidad, calor y casa vacía |
@@ -196,6 +199,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/evaluation/runner.py` | Prepara la evaluación de un pliegue y guarda las tablas |
 | `src/models/baselines.py` | Los cinco modelos de referencia horarios |
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |
+| `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
 
 Las referencias se evalúan en el pliegue de validación con:
 
@@ -204,6 +208,14 @@ python -m src.models.baselines
 ```
 
 Tarda unos minutos y guarda en `data/results/` las tablas (`referencias_validacion_*.parquet`) y los umbrales (`umbral_validacion_*.parquet`). El cuaderno [baselines.ipynb](notebooks/models/baselines.ipynb) los lee, y las cifras están en [resultados.md](docs/modelado/resultados.md). El pliegue de test solo se ejecuta si se pide de forma explícita, con `--fold test --confirmo-test` ([decisiones.md](docs/modelado/decisiones.md), sección 2).
+
+LightGBM se entrena y se evalúa igual:
+
+```
+python -m src.models.lightgbm_model
+```
+
+Tarda unos 6 minutos. Guarda las tablas en `data/results/lightgbm_validacion_*.parquet`, el modelo en `lightgbm_validacion.txt` y la matriz de pronósticos en kWh, para la simulación de la batería, en `lightgbm_validacion_pronostico.npz` (se lee con `load_forecast` de `src/models/lightgbm_model.py`).
 
 Cualquier otro modelo se evalúa entregando sus pronósticos como una matriz `y_pred` de forma (hogares, orígenes, 337), alineada con el `ForecastGrid` del pliegue:
 

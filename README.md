@@ -2,11 +2,12 @@
 
 Proyecto de aprendizaje automático para predecir el consumo de portadores energéticos y estimar cuánto dura la autonomía energética a partir de la capacidad fotovoltaica y los datos meteorológicos.
 
-**Estado (diciembre de 2026).** Los datos están preparados, los modelos de referencia evaluados en validación y la generación FV con pvlib validada. Lo siguiente es LightGBM (paso 2 del [Plan](Plan.md#5-orden-de-implementación)). Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md) y las de generación FV en [generacion.md](docs/modelado/generacion.md).
+**Estado (diciembre de 2026).** Los datos están preparados, los modelos de referencia evaluados en validación y la generación FV con pvlib validada. La simulación de la batería y la métrica de cadena están hechas. Lo siguiente es LightGBM (paso 2 del [Plan](Plan.md#5-orden-de-implementación)). Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
 
 - [Mapa del proyecto](#mapa-del-proyecto)
 - [Cómo preparar los datos](#cómo-preparar-los-datos)
 - [Cómo se genera la FV](#cómo-se-genera-la-fv)
+- [Cómo se simula la batería](#cómo-se-simula-la-batería)
 - [Cómo se evalúan los modelos](#cómo-se-evalúan-los-modelos)
 
 ## Mapa del proyecto
@@ -30,6 +31,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Cómo se miden los modelos y qué se ha decidido sobre ellos | [docs/modelado/decisiones.md](docs/modelado/decisiones.md) |
 | Qué error tiene cada modelo y cuál hay que superar | [docs/modelado/resultados.md](docs/modelado/resultados.md) |
 | Cómo se calcula la generación FV, su contrato y su validación | [docs/modelado/generacion.md](docs/modelado/generacion.md) |
+| Cómo se simula la batería, sus parámetros y la métrica de cadena | [docs/modelado/simulacion.md](docs/modelado/simulacion.md) |
 
 ### Los cuadernos, en orden de lectura
 
@@ -43,6 +45,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Generación | [generation_pvlib.ipynb](notebooks/generation/generation_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
 | Simulación | [battery_parameters.ipynb](notebooks/simulation/battery_parameters.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
 | Simulación | [battery_simulation_walkthrough.ipynb](notebooks/simulation/battery_simulation_walkthrough.ipynb) | Recorrido de la simulación con tres casas y cinco días de invierno: tamaños, batería hora a hora y resumen diario |
+| Simulación | [chain_metric.ipynb](notebooks/simulation/chain_metric.ipynb) | Métrica de cadena: el error de la media de 7 días medido en horas con suministro, por día de horizonte, según haya o no cortes y por mes |
 
 ### Las carpetas
 
@@ -59,6 +62,7 @@ src/features/        Calendario y marcas
 src/evaluation/      Pliegues, métricas y segmentos
 src/models/          Modelos
 src/generation/      Generación FV con pvlib, calibración y validación
+src/simulation/      Batería, simulación de referencia y métrica de cadena
 tests/               Pruebas del código
 scripts/             Descarga de ERA5 (00_download_weather.py) y validación, calibración y
                      sensibilidad de la FV (validate_generation.py, calibration_experiment.py,
@@ -156,6 +160,26 @@ pv = load_pv_matrix(panel, calibrated=True)  # kWh por hora, (hogares, horas), i
 ```
 
 La matriz física (sin `calibrated=True`) no usa ninguna medida de los hogares. El contrato, los supuestos y la validación están en [generacion.md](docs/modelado/generacion.md). Para repetir la validación: `python -m scripts.validate_generation`, o el cuaderno [generation_pvlib.ipynb](notebooks/generation/generation_pvlib.ipynb).
+
+## Cómo se simula la batería
+
+Después de generar la FV, desde la raíz del proyecto:
+
+```
+python -m src.simulation.real_data
+python -m src.simulation.chain
+```
+
+`real_data.py` simula la batería de los 300 hogares con el consumo real y la FV de pvlib en los dos pliegues, y guarda el resumen diario en `data/results/battery/battery_real_*_daily.csv`. `chain.py` calcula la métrica de cadena de la media de 7 días en el pliegue de validación: el error de un pronóstico de consumo medido en horas con suministro. Cualquier modelo de consumo se evalúa igual:
+
+```python
+from src.simulation.chain import chain_hours, chain_metrics
+
+result = chain_hours(panel, pv, grid, y_pred)  # panel con demand_kwh y cl_estimated
+chain_metrics(result)  # error y sesgo en horas por día de horizonte
+```
+
+Los parámetros, los resultados y las limitaciones están en [simulacion.md](docs/modelado/simulacion.md).
 
 ## Cómo se evalúan los modelos
 

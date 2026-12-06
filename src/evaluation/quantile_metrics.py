@@ -1,4 +1,4 @@
-"""Métricas de cuantiles e intervalos de predicción (docs/modelado/tft.md, sección 3).
+"""Métricas de cuantiles e intervalos de predicción (docs/modelado/decisiones.md, sección 3).
 
 Sirve para cualquier modelo que dé cuantiles: el TFT, el LightGBM cuantílico con CQR de cmazorra o
 las referencias. Los pronósticos son un array y_q de forma (cuantiles, hogares, orígenes, MAX_STEPS),

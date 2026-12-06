@@ -13,8 +13,9 @@ comparables, y la corrección se calcula por día de horizonte, porque el error 
 Sirve para dos cosas: calibrar el TFT con el mismo procedimiento que cmazorra usa con LightGBM, y así
 comparar el modelo y no la calibración, y comprobar que el CQR de cmazorra hace lo que debe.
 
-El conjunto de calibración no puede ser el de evaluación: debe ser anterior (por ejemplo, las
-primeras semanas del año de validación) y las horas que se evalúan después, distintas.
+El conjunto de calibración sale del periodo de ajuste, nunca del año evaluado: los orígenes de sus
+últimos 42 días, pronosticados con el modelo entrenado sin ellos (docs/modelado/decisiones.md,
+sección 3).
 """
 import numpy as np
 

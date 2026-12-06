@@ -60,6 +60,39 @@ El umbral se da para cada día de horizonte *k* con dos referencias del pliegue 
 
 El sesgo se compara con una tolerancia fija y no con el de la media de 7 días, que es casi cero por construcción: promedia una semana entera del propio hogar. Exigir no empeorarlo dejaría fuera a un modelo con mucho menos error por unas décimas de sesgo. Los ±2 % son una convención, no salen de los datos.
 
+### Pronósticos cuantílicos
+
+LightGBM con CQR, el TFT y Chronos-2 dan cuantiles además del pronóstico puntual, y el Monte Carlo usa el P10, el P50 y el P90. Estas reglas son las mismas para todos, para poder compararlos. El código está en `src/evaluation/quantile_metrics.py`, `cqr.py` y `comparar_cuantiles.py`.
+
+- **Cuantiles.** 0,05, 0,1, 0,25, 0,5, 0,75, 0,9 y 0,95 (`QUANTILES` en `quantile_metrics.py`). Forman tres intervalos centrales, del 90, el 80 y el 50 %, e incluyen el P10, el P50 y el P90. Un modelo puede dar más, pero estos siete son obligatorios: la comparación solo usa los que tienen todos los modelos.
+- **Formato.** Cada modelo guarda un `.npz` por pliegue, `data/results/cuantiles_<modelo>_<pliegue>.npz`:
+
+  | Array | Forma | Contenido |
+  |---|---|---|
+  | `quantiles` | (cuantiles,) | Los cuantiles, de menor a mayor |
+  | `y_q` | (cuantiles, hogares, orígenes, 337) | kWh, alineado con el `ForecastGrid` del pliegue. NaN fuera del horizonte; en las horas que se evalúan no puede faltar ninguno |
+  | `media` | (hogares, orígenes, 337) | Opcional: el pronóstico puntual, si el modelo lo da en el mismo archivo |
+
+  ```python
+  np.savez(ruta, quantiles=np.array(QUANTILES), y_q=y_q.astype("float32"))
+  ```
+
+  Con los siete cuantiles, `y_q` ocupa 1,0 GB en `float32`.
+- **Cuantiles ordenados.** En cada hora, los cuantiles van de menor a mayor. La evaluación rechaza un pronóstico con cuantiles cruzados en alguna hora evaluada, así que cada modelo los ordena antes de entregarlos, con `np.sort(y_q, axis=0)`. Los cruces son habituales cuando se entrena un modelo por cuantil, como en LightGBM. Ordenar nunca aumenta la pinball media.
+- **El pronóstico puntual es la media.** El `y_pred` que se compara con el umbral es la media, no la mediana (el cuantil 0,5). El consumo es asimétrico y la mediana lo subestima: la mediana de 7 días subestima el consumo un 11,8 % en total ([resultados.md](resultados.md), sección 1.2; pregunta 3, §9), muy fuera de los ±2 %. Un modelo cuantílico da su media aparte, con un modelo puntual entrenado con L2, como LightGBM, o estimándola a partir de sus cuantiles. En ese caso no vale el promedio simple de los siete, porque no están igual de espaciados ni cubren las colas por debajo de 0,05 y por encima de 0,95. La media se evalúa con `evaluate_forecast`, como cualquier `y_pred`.
+- **Calibración con CQR.** La corrección del CQR se ajusta, así que sale del periodo de ajuste (§2) y nunca del año evaluado. Los orígenes de días consecutivos comparten 13 días de horizonte: calibrar con los primeros orígenes del año usaría el consumo real de horas que después se evalúan. Se calibra con los orígenes de los últimos 42 días del periodo de ajuste, los mismos que se reservan para la parada temprana, pronosticados con el modelo entrenado sin ellos. Si después el modelo se reentrena con el periodo entero, se le aplican las mismas correcciones. Todos los modelos usan `cqr.py`, con una corrección por intervalo y día de horizonte en unidades de la escala del MASE del hogar, para que la comparación sea entre modelos y no entre calibraciones. Esos 42 días son de mayo y junio: si la cobertura cambia con la estación, se verá en su segmento.
+
+Las métricas están en `quantile_metrics.py`. Se calculan en cada hogar y se resumen con la mediana entre hogares, como las de esta sección, y se desglosan igual, salvo por paso: por día de horizonte, hora local, franja y segmento.
+
+| Métrica | Definición | Mejor si |
+|---|---|---|
+| Pinball | τ·(*y* − *q*) si el real *y* queda por encima del cuantil *q*, y (1 − τ)·(*q* − *y*) si queda por debajo, dividida por la escala del MASE del hogar. Dos veces la del cuantil 0,5 es el MASE de la mediana | Es menor. La media de los siete cuantiles, calculada en cada hogar (la fila «media»), es la cifra que ordena los modelos |
+| Cobertura | De un cuantil: % de horas con el real menor o igual que él, que debería ser 100·τ. De un intervalo: % de horas con el real dentro | Está cerca de la nominal |
+| Anchura | Cuantil superior menos inferior, en kWh y en unidades de la escala del MASE | Es menor, a igual cobertura |
+| Winkler | Anchura + (2/α) × lo que el real se sale del intervalo, con α = 1 − la cobertura nominal | Es menor. Junta cobertura y anchura |
+
+Todavía no hay una referencia cuantílica ni un umbral para estos modelos. Se añadirán a esta sección.
+
 ## 4. Qué horas se evalúan
 
 - **Hueco del hogar 2.** Le faltan los días del 12 de octubre al 31 de diciembre de 2012 (G14). Un par hogar-origen se evalúa solo si los 28 días anteriores al origen y los 14 del horizonte están completos. Veintiocho días es la historia más larga que se prevé usar (la normalización de la pregunta 5, §9), así que todos los modelos se evalúan sobre las mismas horas. Quedan fuera 122 orígenes del hogar 2 en test, del 29 de septiembre de 2012 al 28 de enero de 2013. En validación no se excluye nada.

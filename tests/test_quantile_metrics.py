@@ -5,17 +5,21 @@ import numpy as np
 import pytest
 
 from src.evaluation import cqr
+from src.evaluation.metrics import energy_scale, evaluate, mase_scale
 from src.evaluation.quantile_metrics import (INTERVALS, QUANTILES, evaluate_quantiles, interval_label,
                                              household_quantile_sums, mean_from_quantiles)
+from src.evaluation.runner import save_tables
+from src.evaluation.splits import VALIDATION, evaluation_mask, forecast_grid, gather
 
 QUANTILES_3 = (0.1, 0.5, 0.9)
 INTERVALS_3 = ((0.1, 0.9),)
 
 
 def make_grid(n_origins, steps):
-    """Un ForecastGrid de mentira: el día de horizonte 1 a 14 de cada paso (24 pasos por día)."""
+    """Un ForecastGrid de mentira: el día de horizonte 1 a 14 y la hora local de cada paso (24 pasos por día)."""
     day = np.tile(np.arange(steps) // 24 + 1, (n_origins, 1)).astype("int8")
-    return SimpleNamespace(day=day)
+    hora_local = np.tile(np.arange(steps) % 24, (n_origins, 1)).astype("int8")
+    return SimpleNamespace(day=day, hora_local=hora_local)
 
 
 def exponential_case(n_customers=4, n_origins=40, steps=48, seed=0, shrink=1.0):
@@ -99,6 +103,62 @@ def test_wrong_shapes_and_missing_interval_raise():
         evaluate_quantiles(y, y_q, mask, grid, scale, intervals=((0.01, 0.99),))
 
 
+def test_crossed_quantiles_raise_only_in_evaluated_hours():
+    y, y_q = exponential_case(n_customers=1, n_origins=2, steps=24)
+    grid, scale, mask = make_grid(2, 24), np.ones(1), np.ones(y.shape, bool)
+    y_q[0, 0, 0, 5] = y_q[1, 0, 0, 5] + 1.0  # el cuantil 0,05 queda por encima del 0,1
+    with pytest.raises(ValueError, match="cruzados"):
+        evaluate_quantiles(y, y_q, mask, grid, scale)
+    mask[0, 0, 5] = False
+    evaluate_quantiles(y, y_q, mask, grid, scale)
+
+
+def test_mean_row_averages_the_quantiles_in_each_household():
+    # Real y cuantiles constantes en cada hogar. Pinball de cada hora:
+    # hogar 1: y = 2, q = (1; 1,5; 3)   -> 0,1, 0,25 y 0,1 (media 0,15)
+    # hogar 2: y = 0, q = (1; 2; 3)     -> 0,9, 1,0 y 0,3 (media 0,733)
+    # hogar 3: y = 1, q = (0,5; 2; 2,5) -> 0,05, 0,5 y 0,15 (media 0,233)
+    y = np.array([2.0, 0.0, 1.0])[:, None, None] * np.ones((3, 1, 24))
+    levels = np.array([[1.0, 1.5, 3.0], [1.0, 2.0, 3.0], [0.5, 2.0, 2.5]])  # (hogares, cuantiles)
+    y_q = levels.T[:, :, None, None] * np.ones((3, 3, 1, 24))
+    tables = evaluate_quantiles(y, y_q, np.ones(y.shape, bool), make_grid(1, 24), np.ones(3), QUANTILES_3,
+                                INTERVALS_3)
+    media = tables["cuantiles"].loc["media"]
+    # La mediana de las medias de cada hogar (0,233) no es la media de las medianas de cada cuantil (0,25)
+    assert media["pinball_mediana"] == pytest.approx(0.7 / 3)
+    assert media["pinball_media"] == pytest.approx((0.15 + 2.2 / 3 + 0.7 / 3) / 3)
+    assert np.isnan(media["cobertura_total"])
+    assert tables["resumen"]["pinball_medio_mediana"][0] == pytest.approx(0.7 / 3)
+
+
+def test_median_pinball_is_half_the_mase(validation_panel):
+    grid = forecast_grid(VALIDATION)
+    y_true = gather(validation_panel, "demand_kwh", grid)
+    mask = evaluation_mask(validation_panel, grid)
+    scale = mase_scale(validation_panel, VALIDATION)
+    factors = np.array([0.5, 0.7, 0.9, 1.1, 1.2, 1.4, 1.6])  # el cuantil 0,5 es 1,1 veces el real
+    tables = evaluate_quantiles(y_true, factors[:, None, None, None] * y_true[None], mask, grid, scale)
+    point = evaluate(y_true, 1.1 * y_true, mask, grid, scale, energy_scale(validation_panel, VALIDATION))
+
+    median = tables["cuantiles_por_dia"].xs("q0.5", level="cuantil")
+    np.testing.assert_allclose(2 * median["pinball_mediana"], point["por_dia"]["mase_mediana"])
+    np.testing.assert_allclose(2 * median["pinball_media"], point["por_dia"]["mase_media"])
+    assert len(tables["cuantiles_por_hora"]) == 24 * (len(QUANTILES) + 1)
+    assert len(tables["intervalos_noche"]) == 2 * len(INTERVALS)
+    assert tables["intervalos_por_hora"].xs("80%", level="intervalo")["horas"].sum() == mask.sum()
+
+
+def test_segment_tables_and_saving(tmp_path):
+    y, y_q = exponential_case(n_customers=2, n_origins=4, steps=48)
+    grid = make_grid(4, 48)
+    segments = {"paridad": (grid.day % 2, ["par", "impar"])}
+    tables = evaluate_quantiles(y, y_q, np.ones(y.shape, bool), grid, np.ones(2), segments=segments)
+    assert tables["cuantiles_por_segmento"].index.names == ["segmento", "valor", "cuantil"]
+    assert tables["intervalos_por_segmento"].index.names == ["segmento", "valor", "intervalo"]
+    assert tables["cuantiles_por_segmento"].xs("media", level="cuantil")["horas"].sum() == y.size
+    save_tables(tables, tmp_path, "prueba")  # la fila «media» y sus NaN se guardan en parquet
+
+
 # ── CQR ───────────────────────────────────────────────────────────────
 
 
@@ -115,8 +175,8 @@ def test_cqr_fixes_undercoverage_on_held_out_origins():
     rng = np.random.default_rng(1)
     y = rng.exponential(1.0, (n_customers, n_origins, steps))
     _, narrow = exponential_case(n_customers, n_origins, steps, shrink=0.3)
-    day = np.tile(np.arange(steps) // 24 + 1, (n_origins, 1)).astype("int8")
-    grid, scale = SimpleNamespace(day=day), np.ones(n_customers)
+    grid, scale = make_grid(n_origins, steps), np.ones(n_customers)
+    day = grid.day
     mask = np.ones(y.shape, bool)
 
     cal = slice(0, 60)

@@ -2,10 +2,11 @@
 
 Proyecto de aprendizaje automático para predecir el consumo de portadores energéticos y estimar cuánto dura la autonomía energética a partir de la capacidad fotovoltaica y los datos meteorológicos.
 
-**Estado (noviembre de 2026).** Los datos están preparados y los modelos de referencia, evaluados en validación. Lo siguiente es LightGBM (paso 2 del [Plan](Plan.md#5-orden-de-implementación)). Las cifras están en [resultados.md](docs/modelado/resultados.md).
+**Estado (diciembre de 2026).** Los datos están preparados, los modelos de referencia evaluados en validación y la generación FV con pvlib validada. Lo siguiente es LightGBM (paso 2 del [Plan](Plan.md#5-orden-de-implementación)). Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md) y las de generación FV en [generacion.md](docs/modelado/generacion.md).
 
 - [Mapa del proyecto](#mapa-del-proyecto)
 - [Cómo preparar los datos](#cómo-preparar-los-datos)
+- [Cómo se genera la FV](#cómo-se-genera-la-fv)
 - [Cómo se evalúan los modelos](#cómo-se-evalúan-los-modelos)
 
 ## Mapa del proyecto
@@ -24,11 +25,11 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 |---|---|
 | Qué modelos se harán y en qué orden | [Plan.md](Plan.md) |
 | Por qué se eligieron esos métodos, según la literatura | [estado_del_arte.md](estado_del_arte.md) |
-| De dónde sale cada archivo de datos, su huella, sus columnas y su licencia | [docs/data/MANIFEST.md](docs/data/MANIFEST.md) |
-| La ficha de Ausgrid y lo que se verificó al elegirlo | [docs/data/inventory.md](docs/data/inventory.md) |
-| Qué les falta a los datos y cómo se trata (G1 a G14) | [docs/data/gaps.md](docs/data/gaps.md) |
+| De dónde sale cada archivo de datos, su ficha, su huella, sus columnas y su licencia | [docs/data/MANIFEST.md](docs/data/MANIFEST.md) |
+| Qué les falta a los datos y cómo se trata (G1 a G17) | [docs/data/gaps.md](docs/data/gaps.md) |
 | Cómo se miden los modelos y qué se ha decidido sobre ellos | [docs/modelado/decisiones.md](docs/modelado/decisiones.md) |
 | Qué error tiene cada modelo y cuál hay que superar | [docs/modelado/resultados.md](docs/modelado/resultados.md) |
+| Cómo se calcula la generación FV, su contrato y su validación | [docs/modelado/generacion.md](docs/modelado/generacion.md) |
 
 ### Los cuadernos, en orden de lectura
 
@@ -39,6 +40,8 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Datos | [final_dataset.ipynb](notebooks/final_dataset.ipynb) | Descripción del conjunto final: filas, columnas, marcas de calidad y notas de uso |
 | Modelado | [forecasting_eda.ipynb](notebooks/forecasting_eda.ipynb) | Análisis exploratorio para el pronóstico de la demanda (solo 2010-2011 y 2011-2012; 2012-2013 se reserva para el test): calendario, distribución del consumo, diferencias entre hogares, estacionalidades, dependencia temporal y relación con el clima. Sus preguntas abiertas se responden en [decisiones.md](docs/modelado/decisiones.md), sección 9 |
 | Modelado | [baselines.ipynb](notebooks/baselines.ipynb) | Modelos de referencia y umbral de medición |
+| Modelado | [modelo_lightgbm.ipynb](notebooks/modelo_lightgbm.ipynb) | LightGBM frente al umbral: error por paso y por día, sesgo, segmentos e importancia de las variables con SHAP |
+| Modelado | [generacion_pvlib.ipynb](notebooks/generacion_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
 
 ### Las carpetas
 
@@ -47,12 +50,13 @@ docs/data/           Documentación de los datos
 docs/modelado/       Decisiones y resultados de los modelos
 notebooks/           Análisis
 src/preprocessing/   Preparación de los datos
-src/features/        Calendario y marcas
+src/features/        Calendario, clima y marcas
 src/evaluation/      Pliegues, métricas y segmentos
 src/models/          Modelos
+src/generation/      Generación FV con pvlib, calibración y validación
 tests/               Pruebas del código
-scripts/             Descarga de ERA5 (00_download_weather.py) y una prueba inicial
-                     con Ausgrid que no forma parte del proceso (scratch_ausgrid_sample.py)
+scripts/             Descarga de ERA5 (00_download_weather.py) y comprobaciones de la FV: validación
+                     (validate_generation.py) y sensibilidad (sensitivity_generation.py)
 data/                Datos y resultados. No se suben a git
 ```
 
@@ -66,7 +70,7 @@ data/                Datos y resultados. No se suben a git
 | La generación FV | `src/generation/`, `notebooks/generacion_<nombre>.ipynb` y `docs/modelado/generacion.md` |
 | La batería y Monte Carlo | `src/simulation/`, `notebooks/simulacion_<nombre>.ipynb` y `docs/modelado/simulacion.md` |
 | Un archivo de datos | [MANIFEST.md](docs/data/MANIFEST.md) |
-| Una carencia de los datos | [gaps.md](docs/data/gaps.md), con el número siguiente (G15, G16...) |
+| Una carencia de los datos | [gaps.md](docs/data/gaps.md), con el número siguiente (G18, G19...) |
 
 Las carpetas y los documentos que aún no existen se crean al empezar esa parte.
 
@@ -126,14 +130,37 @@ python -m src.preprocessing.merge
 
 El proceso completo tarda alrededor de un minuto. **El archivo que se usa para los modelos es `ausgrid_era5_joined.parquet`**: una fila por hogar y hora, con el consumo, la generación, las marcas de calidad y el clima. Los otros dos son pasos intermedios.
 
+## Cómo se genera la FV
+
+Después del preprocesamiento, desde la raíz del proyecto:
+
+```
+python -m src.generation.matrix
+python -m src.generation.calibration
+```
+
+`matrix.py` calcula con pvlib y ERA5 el rendimiento por kWp (`data/processed/pv_specific_yield.parquet`). `calibration.py` estima un factor por hogar con la generación medida de 2010-11 (`data/processed/pv_home_factors.parquet`). Después, la matriz FV se carga así:
+
+```python
+from src.evaluation.panel import load_panel
+from src.generation.matrix import load_pv_matrix
+
+panel = load_panel(columns=("demand_kwh",))
+pv = load_pv_matrix(panel, calibrated=True)  # kWh por hora, (hogares, horas), igual que demand_kwh
+```
+
+La matriz física (sin `calibrated=True`) no usa ninguna medida de los hogares. El contrato, los supuestos y la validación están en [generacion.md](docs/modelado/generacion.md). Para repetir la validación: `python -m scripts.validate_generation`, o el cuaderno [generacion_pvlib.ipynb](notebooks/generacion_pvlib.ipynb).
+
 ## Cómo se evalúan los modelos
 
-Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md): origen diario a las 00:00 hora local, horizonte de 14 días, pliegues de validación (2011-2012) y test (2012-2013), métricas y segmentos. El código que las aplica:
+Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md). El código que las aplica:
 
 | Módulo | Contenido |
 |---|---|
 | `src/features/calendar.py` | Hora local y estándar, festivos de NSW, Navidad, tipo de día y estación |
 | `src/features/vacancy.py` | Marca de casa vacía, solo para evaluar |
+| `src/features/weather.py` | Clima de cada hora a partir de ERA5: temperatura, media y máxima del día, grados de frío y de calor |
+| `src/features/climate_response.py` | Respuesta de cada hogar al calor y al frío en el periodo de ajuste |
 | `src/evaluation/panel.py` | Matrices hogar × hora a partir de `ausgrid_era5_joined.parquet` |
 | `src/evaluation/splits.py` | Pliegues, orígenes, horizonte y horas que se evalúan |
 | `src/evaluation/segments.py` | Segmentos: tipo de día, estación, Navidad, calor y casa vacía |
@@ -144,6 +171,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/evaluation/runner.py` | Prepara la evaluación de un pliegue y guarda las tablas |
 | `src/models/baselines.py` | Los cinco modelos de referencia horarios |
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |
+| `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
 | `src/models/tft_model.py` | TFT cuantílico a 14 días ([tft.md](docs/modelado/tft.md)) |
 
 Las referencias se evalúan en el pliegue de validación con:
@@ -152,7 +180,15 @@ Las referencias se evalúan en el pliegue de validación con:
 python -m src.models.baselines
 ```
 
-Tarda unos minutos y guarda las tablas en `data/results/referencias_validacion_*.parquet`. El cuaderno [baselines.ipynb](notebooks/baselines.ipynb) las lee y fija el **umbral de medición**: el error que tiene que mejorar cada modelo, por día de horizonte hasta 14 días y, para semanas y meses, según la antelación. Las cifras están en [resultados.md](docs/modelado/resultados.md). El test se usa una sola vez por modelo, así que solo se evalúa si se pide de forma explícita: `--fold test --confirmo-test`.
+Tarda unos minutos y guarda en `data/results/` las tablas (`referencias_validacion_*.parquet`) y los umbrales (`umbral_validacion_*.parquet`). El cuaderno [baselines.ipynb](notebooks/baselines.ipynb) los lee, y las cifras están en [resultados.md](docs/modelado/resultados.md). El pliegue de test solo se ejecuta si se pide de forma explícita, con `--fold test --confirmo-test` ([decisiones.md](docs/modelado/decisiones.md), sección 2).
+
+LightGBM se entrena y se evalúa igual:
+
+```
+python -m src.models.lightgbm_model
+```
+
+Tarda unos 6 minutos. Guarda las tablas en `data/results/lightgbm_validacion_*.parquet`, el modelo en `lightgbm_validacion.txt` y la matriz de pronósticos en kWh, para la simulación de la batería, en `lightgbm_validacion_pronostico.npz` (se lee con `load_forecast` de `src/models/lightgbm_model.py`).
 
 Cualquier otro modelo se evalúa entregando sus pronósticos como una matriz `y_pred` de forma (hogares, orígenes, 337), alineada con el `ForecastGrid` del pliegue:
 

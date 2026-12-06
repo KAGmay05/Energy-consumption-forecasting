@@ -6,8 +6,8 @@ from src.evaluation.metrics import energy_scale
 from src.evaluation.panel import build_panel
 from src.evaluation.splits import VALIDATION
 from src.features.calendar import local_date
-from src.models.energy_baselines import LEADS, block_sums, daily_energy, evaluate_blocks
-from conftest import hours_between
+from src.models.energy_baselines import LEADS, block_sums, block_threshold, daily_energy, evaluate_blocks
+from tests.conftest import hours_between
 
 STAMPS = hours_between(pd.Timestamp("2010-07-01"), pd.Timestamp("2012-06-30"))
 ESTIMATED_DAY = pd.Timestamp("2012-03-01")
@@ -71,3 +71,18 @@ def test_blocks_with_estimated_cl_are_not_evaluated():
     table = evaluate_blocks(panel, VALIDATION, energy_scale(panel, VALIDATION), leads=[0])
     # 366 días en el año evaluado: 360 semanas posibles, de las que 7 incluyen el día con CL estimado
     assert table.loc[("semana", 0, "reciente"), "bloques"] == 360 - 7
+
+
+def test_block_threshold_is_the_reference_with_less_error():
+    index = ["bloque", "antelacion", "referencia"]
+    blocks = pd.DataFrame([
+        ("mes", 0, "reciente", 12.0, 0.1), ("mes", 0, "año_anterior", 18.0, 6.0),
+        ("semana", 0, "reciente", 13.0, 0.2), ("semana", 0, "año_anterior", 23.0, 5.0),
+        ("semana", 56, "reciente", 25.0, 1.0), ("semana", 56, "año_anterior", 23.0, 5.0),
+        ("semana", 400, "reciente", 30.0, 2.0),  # a esa antelación no hay año anterior
+    ], columns=[*index, "error_mediana", "sesgo_total"]).set_index(index)
+    table = block_threshold(blocks)
+    assert list(table.index) == [("semana", 0), ("semana", 56), ("semana", 400), ("mes", 0)]
+    assert list(table["referencia"]) == ["reciente", "año_anterior", "reciente", "reciente"]
+    assert list(table["error_mediana"]) == [13.0, 23.0, 30.0, 12.0]
+    assert list(table["sesgo_total"]) == [0.2, 5.0, 2.0, 0.1]

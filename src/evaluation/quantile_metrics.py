@@ -1,9 +1,11 @@
-"""Métricas de cuantiles e intervalos de predicción (docs/modelado/tft.md, sección 3).
+"""Métricas de cuantiles e intervalos de predicción (docs/modelado/decisiones.md, sección 3).
 
 Sirve para cualquier modelo que dé cuantiles: el TFT, el LightGBM cuantílico con CQR de cmazorra o
 las referencias. Los pronósticos son un array y_q de forma (cuantiles, hogares, orígenes, MAX_STEPS),
 alineado con el ForecastGrid del pliegue, como las matrices y_pred de metrics.py. La máscara de
-evaluation_mask indica qué horas cuentan.
+evaluation_mask indica qué horas cuentan. En cada hora, los cuantiles tienen que ir de menor a mayor:
+si están cruzados, la evaluación da error, y basta con ordenarlos con np.sort(y_q, axis=0), lo que
+nunca aumenta la pinball media.
 
 Un intervalo es un par de cuantiles (inferior, superior). El de (0,1, 0,9) es un intervalo nominal
 del 80 %. Para cada cuantil e intervalo se mide:
@@ -12,19 +14,23 @@ del 80 %. Para cada cuantil e intervalo se mide:
   horas con real dentro de [inferior, superior], que debería ser su cobertura nominal.
 - Anchura. superior − inferior en kWh, y en unidades de la escala del MASE del hogar. A igual
   cobertura, menos anchura es mejor.
-- Pinball (pérdida cuantílica). Media entre cuantiles = aproximación del CRPS.
+- Pinball (pérdida cuantílica), en unidades de la escala del MASE del hogar: 2 × la del cuantil 0,5
+  es el MASE de la mediana. La fila «media» de las tablas de cuantiles promedia los cuantiles en cada
+  hogar antes de resumir entre hogares. Aproxima el CRPS y es la cifra que ordena los modelos.
 - Winkler (puntuación del intervalo). Anchura + (2/α)·(distancia a la que el real queda fuera). Junta
   cobertura y anchura en un número: menos es mejor.
 
-Como en metrics.py, lo escalado se calcula en cada hogar y se resume con la mediana entre hogares, y
-lo "total" junta todas las horas en kWh.
+Como en metrics.py, lo escalado se calcula en cada hogar y se resume con la mediana (y, en la
+pinball, también la media) entre hogares, y lo "total" junta todas las horas en kWh. Las tablas se
+desglosan con los mismos grupos que metrics.evaluate, salvo el paso: día de horizonte, hora local,
+franja de día y noche y segmentos.
 """
 import warnings
 
 import numpy as np
 import pandas as pd
 
-from src.evaluation.splits import HORIZON_DAYS
+from src.evaluation.metrics import evaluation_groupings
 
 QUANTILES = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 INTERVALS = ((0.05, 0.95), (0.1, 0.9), (0.25, 0.75))
@@ -64,6 +70,13 @@ def _check(y_true, y_q, mask, quantiles):
     for k in range(len(quantiles)):
         if np.isnan(y_q[k][mask]).any():
             raise ValueError(f"El modelo no da el cuantil {quantiles[k]} en horas que se evalúan")
+    crossed = 0
+    for customer in range(y_true.shape[0]):  # hogar a hogar, para no copiar y_q entero
+        q = y_q[:, customer][:, mask[customer]]
+        crossed += int((np.diff(q, axis=0) < 0).any(axis=0).sum())
+    if crossed:
+        raise ValueError(f"Hay {crossed} horas con cuantiles cruzados: ordenarlos antes de evaluar, "
+                         "con np.sort(y_q, axis=0)")
 
 
 def household_quantile_sums(y_true, y_q, mask, quantiles, intervals, groupings):
@@ -130,36 +143,59 @@ def _median_over_households(values):
         return np.nanmedian(values, axis=0)
 
 
+def _mean_over_households(values):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # grupos sin ningún hogar
+        return np.nanmean(values, axis=0)
+
+
+def _with_mean(values):
+    """Añade al final del último eje la media de los cuantiles: el valor de la fila «media»."""
+    return np.concatenate([values, values.mean(axis=-1, keepdims=True)], axis=-1)
+
+
+def _with_nan(values):
+    """Añade al final del último eje un NaN: lo que no tiene sentido en la fila «media»."""
+    return np.concatenate([values, np.full((*values.shape[:-1], 1), np.nan)], axis=-1)
+
+
 def summarize_quantiles(sums, scale, groups, quantiles, intervals):
     """Resume entre hogares las sumas de household_quantile_sums.
 
-    Devuelve (tabla de cuantiles, tabla de intervalos), con índice (grupo, cuantil o intervalo).
+    Devuelve (tabla de cuantiles, tabla de intervalos), con índice (grupo, cuantil o intervalo). La
+    tabla de cuantiles tiene, después de los cuantiles, la fila «media»: la pinball media de los
+    cuantiles, calculada en cada hogar antes de resumir entre hogares.
     """
     groups = pd.Index(groups)
     hours = sums["horas"]
     total_hours = hours.sum(axis=0)
+    households = (hours > 0).sum(axis=0)
     has = (hours > 0)[:, :, None]
     s = scale[:, None, None]
     with np.errstate(divide="ignore", invalid="ignore"):
         per_hour = lambda key: np.where(has, sums[key] / hours[:, :, None], np.nan)  # noqa: E731
         total = lambda key: sums[key].sum(axis=0) / total_hours[:, None]  # noqa: E731
-        nominal_q = 100 * np.asarray(quantiles)[None, :]
-        q_items = pd.Index([quantile_label(t) for t in quantiles], name="cuantil")
+        nominal_q = np.repeat(100 * np.asarray(quantiles)[None, :], len(groups), axis=0)
+        q_items = pd.Index([quantile_label(t) for t in quantiles] + ["media"], name="cuantil")
         below = 100 * total("debajo")
+        pinball = _with_mean(per_hour("pinball") / s)  # (hogares, grupos, cuantiles + media)
         q_table = _stack({
-            "horas": np.repeat(total_hours[:, None], len(quantiles), axis=1).astype("int64"),
-            "nominal": np.repeat(nominal_q, len(groups), axis=0),
-            "cobertura_total": below,
-            "cobertura_mediana": 100 * _median_over_households(per_hour("debajo")),
-            "error_cobertura": below - nominal_q,
-            "pinball_kwh": total("pinball"),
-            "pinball_mediana": _median_over_households(per_hour("pinball") / s),
+            "hogares": np.repeat(households[:, None], len(quantiles) + 1, axis=1),
+            "horas": np.repeat(total_hours[:, None], len(quantiles) + 1, axis=1).astype("int64"),
+            "nominal": _with_nan(nominal_q),
+            "cobertura_total": _with_nan(below),
+            "cobertura_mediana": _with_nan(100 * _median_over_households(per_hour("debajo"))),
+            "error_cobertura": _with_nan(below - nominal_q),
+            "pinball_kwh": _with_mean(total("pinball")),
+            "pinball_mediana": _median_over_households(pinball),
+            "pinball_media": _mean_over_households(pinball),
         }, groups, q_items)
 
         nominal_i = np.array([100 * (high - low) for low, high in intervals])[None, :]
         i_items = pd.Index([interval_label(i) for i in intervals], name="intervalo")
         inside = 100 * total("dentro")
         i_table = _stack({
+            "hogares": np.repeat(households[:, None], len(intervals), axis=1),
             "horas": np.repeat(total_hours[:, None], len(intervals), axis=1).astype("int64"),
             "nominal": np.repeat(nominal_i, len(groups), axis=0),
             "cobertura_total": inside,
@@ -176,39 +212,41 @@ def summarize_quantiles(sums, scale, groups, quantiles, intervals):
 def evaluate_quantiles(y_true, y_q, mask, grid, scale, quantiles=QUANTILES, intervals=INTERVALS, segments=None):
     """Todas las tablas de métricas de cuantiles de un modelo en un pliegue.
 
-    Devuelve un dict de DataFrames:
+    grid necesita day y hora_local, como un ForecastGrid. Devuelve un dict de DataFrames:
     - cuantiles e intervalos: con todas las horas juntas.
-    - cuantiles_por_dia e intervalos_por_dia: por día de horizonte (1 a 14).
-    - intervalos_por_segmento: si se pasan segmentos (segments.grid_segments), uno por segmento y valor.
+    - cuantiles_<grupo> e intervalos_<grupo> para por_dia, por_hora y noche, los grupos de
+      metrics.evaluate salvo el paso.
+    - cuantiles_por_segmento e intervalos_por_segmento: si se pasan segmentos (segments.grid_segments),
+      uno por segmento y valor.
     - resumen: una fila con las cifras para comparar modelos de un vistazo.
     """
     total = pd.Index(["todas"], name="grupo")
-    days = pd.Index(np.arange(1, HORIZON_DAYS + 1), name="dia")
-    groupings = {
-        "todas": (np.zeros(grid.day.shape, dtype="int64"), total),
-        "por_dia": (grid.day.astype("int64") - 1, days),
-    }
-    for name, (labels, categories) in (segments or {}).items():
-        groupings[("segmento", name)] = (labels, pd.Index(categories, name="valor"))
-
+    groupings = {"todas": (np.zeros(grid.day.shape, dtype="int64"), total),
+                 **evaluation_groupings(grid, segments, steps=False)}
     sums = household_quantile_sums(
         y_true, y_q, mask, quantiles, intervals,
         {name: (labels, len(index)) for name, (labels, index) in groupings.items()})
+
     tables = {}
-    q_all, i_all = summarize_quantiles(sums["todas"], scale, total, quantiles, intervals)
-    tables["cuantiles"] = q_all.droplevel("grupo")
-    tables["intervalos"] = i_all.droplevel("grupo")
-    q_day, i_day = summarize_quantiles(sums["por_dia"], scale, days, quantiles, intervals)
-    tables["cuantiles_por_dia"], tables["intervalos_por_dia"] = q_day, i_day
+    for name, (_, index) in groupings.items():
+        if isinstance(name, tuple):
+            continue
+        q_table, i_table = summarize_quantiles(sums[name], scale, index, quantiles, intervals)
+        if name == "todas":
+            tables["cuantiles"], tables["intervalos"] = q_table.droplevel("grupo"), i_table.droplevel("grupo")
+        else:
+            tables[f"cuantiles_{name}"], tables[f"intervalos_{name}"] = q_table, i_table
     if segments:
-        parts = {name: summarize_quantiles(sums[("segmento", name)], scale, groupings[("segmento", name)][1],
-                                           quantiles, intervals)[1] for name in segments}
-        tables["intervalos_por_segmento"] = pd.concat(parts, names=["segmento"])
+        parts = {name: summarize_quantiles(sums[("segmento", name)], scale,
+                                           groupings[("segmento", name)][1].rename("valor"), quantiles, intervals)
+                 for name in segments}
+        tables["cuantiles_por_segmento"] = pd.concat({name: q for name, (q, _) in parts.items()}, names=["segmento"])
+        tables["intervalos_por_segmento"] = pd.concat({name: i for name, (_, i) in parts.items()}, names=["segmento"])
 
     q_t, i_t = tables["cuantiles"], tables["intervalos"]
     tables["resumen"] = pd.DataFrame([{
-        "pinball_medio_mediana": q_t["pinball_mediana"].mean(),
-        "pinball_medio_kwh": q_t["pinball_kwh"].mean(),
+        "pinball_medio_mediana": q_t.loc["media", "pinball_mediana"],
+        "pinball_medio_kwh": q_t.loc["media", "pinball_kwh"],
         "error_cobertura_abs_medio": i_t["error_cobertura"].abs().mean(),
         "anchura_media_mediana": i_t["anchura_mediana"].mean(),
         "winkler_medio_mediana": i_t["winkler_mediana"].mean(),

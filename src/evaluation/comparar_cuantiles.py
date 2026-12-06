@@ -1,25 +1,24 @@
-"""Compara los cuantiles de varios modelos: TFT, LightGBM con CQR, etc. (docs/modelado/tft.md, sección 4).
+"""Compara los cuantiles de varios modelos: TFT, LightGBM con CQR, etc. (docs/modelado/decisiones.md, sección 3).
 
 Cada modelo entrega un archivo .npz con dos arrays, el contrato común:
 
     quantiles  (n_q,)                                   p. ej. [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95]
     y_q        (n_q, hogares, orígenes, MAX_STEPS)      kWh, alineado con el ForecastGrid del pliegue
 
-El TFT lo guarda como data/results/cuantiles_tft_<pliegue>.npz. El LightGBM con CQR de cmazorra debe
-guardarlo igual (np.savez(ruta, quantiles=..., y_q=...)), con NaN fuera del horizonte.
+Se guarda como data/results/cuantiles_<modelo>_<pliegue>.npz (np.savez(ruta, quantiles=..., y_q=...)),
+con NaN fuera del horizonte y los cuantiles ya ordenados.
+
+Este script no calibra. Un modelo con CQR entrega sus cuantiles ya calibrados con cqr.py, y la
+corrección sale de los orígenes reservados del periodo de ajuste, nunca del pliegue que se evalúa
+aquí. Para ver cuánto aporta el CQR, el modelo entrega dos archivos, con y sin calibrar, y se pasan
+como dos modelos.
 
 Se evalúan solo los cuantiles e intervalos que tienen todos los modelos, sobre las mismas horas.
 
     python -m src.evaluation.comparar_cuantiles --fold validacion \
         --modelo tft=data/results/cuantiles_tft_validacion.npz \
+        --modelo tft_cqr=data/results/cuantiles_tft_cqr_validacion.npz \
         --modelo lightgbm_cqr=data/results/cuantiles_lightgbm_cqr_validacion.npz
-
-El TFT calibrado con CQR es otro modelo más: tft_model.py guarda cuantiles_tft_cqr_<pliegue>.npz, ya
-calibrado con los últimos 42 orígenes del periodo de ajuste (nunca con orígenes del año evaluado, cuyos
-horizontes se solapan con los evaluados). Aquí no se calibra nada.
-
-    ... --modelo tft=...cuantiles_tft_validacion.npz --modelo tft_cqr=...cuantiles_tft_cqr_validacion.npz \
-        --modelo lightgbm_cqr=...
 """
 import argparse
 from pathlib import Path
@@ -59,15 +58,15 @@ def common_intervals(quantiles, intervals=INTERVALS):
 def compare(context, forecasts, intervals=INTERVALS):
     """Tablas de métricas de cuantiles de varios modelos sobre las mismas horas.
 
-    forecasts es un dict modelo -> (quantiles, y_q). Se evalúan los cuantiles e intervalos comunes.
+    forecasts es un dict modelo -> (quantiles, y_q), con los cuantiles ya calibrados si el modelo usa CQR.
     """
     quantiles = common_quantiles([q for q, _ in forecasts.values()])
     intervals = common_intervals(quantiles, intervals)
     if len(quantiles) < 3 or not intervals:
         raise ValueError(f"Los modelos no comparten cuantiles suficientes: {quantiles}")
-    results = {name: evaluate_quantiles(context.y_true, select(q, y_q, quantiles), context.mask, context.grid,
-                                        context.scale, quantiles, intervals, context.segments)
-               for name, (q, y_q) in forecasts.items()}
+    selected = {name: select(q, y_q, quantiles) for name, (q, y_q) in forecasts.items()}
+    results = {name: evaluate_quantiles(context.y_true, y_q, context.mask, context.grid, context.scale, quantiles,
+                                        intervals, context.segments) for name, y_q in selected.items()}
     return combine_quantile_tables(results)
 
 

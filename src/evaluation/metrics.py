@@ -1,13 +1,19 @@
 """Métricas de los modelos de consumo (docs/modelado/decisiones.md, sección 3).
 
 Los pronósticos son matrices (hogares, orígenes, MAX_STEPS) alineadas con un ForecastGrid, y la
-máscara de evaluation_mask indica qué horas cuentan. Cada métrica se calcula primero en cada hogar
-y después se resume entre hogares:
+máscara de evaluation_mask indica qué horas cuentan.
+
+Se calculan en cada hogar y después se resumen entre hogares:
 
 - mase_mediana y mase_media: mediana y media del MASE de los hogares.
-- mae_kwh: error absoluto medio de todas las horas juntas, en kWh.
 - sesgo_mediana: mediana del sesgo de los hogares, en %.
-- sesgo_total: sesgo de todas las horas juntas, en %.
+
+Son agregadas: juntan las horas de todos los hogares, así que pesan más los que más consumen:
+
+- mae_kwh: error absoluto medio de todas las horas, en kWh.
+- sesgo_total: sesgo de todas las horas, en %.
+
+Las de la energía diaria se describen en summarize_daily_energy.
 
 El sesgo es (Σ pronóstico − Σ real) / Σ real: positivo si el modelo sobrestima el consumo.
 """
@@ -160,6 +166,29 @@ def summarize_daily_energy(real, predicted, complete, energy_scale):
         }, index=pd.Index(np.arange(1, HORIZON_DAYS + 1), name="dia"))
 
 
+def evaluation_groupings(grid, segments=None, steps=True):
+    """Agrupaciones de las horas con las que se desglosan las métricas.
+
+    Devuelve un dict nombre -> (etiquetas, grupos): por_paso (si steps), por_dia, por_hora, noche y,
+    con la clave ("segmento", nombre), cada segmento. Las etiquetas asignan a cada hora un grupo, de 0
+    a len(grupos) − 1, o −1 para dejarla fuera, y grupos es el pd.Index con el nombre de cada uno.
+    segments es un dict nombre -> (etiquetas, categorías), como lo devuelve segments.grid_segments.
+    """
+    groupings = {}
+    if steps:
+        groupings["por_paso"] = (np.broadcast_to(np.arange(MAX_STEPS), grid.day.shape),
+                                 pd.Index(grid.steps, name="paso"))
+    groupings.update({
+        "por_dia": (grid.day.astype("int64") - 1, pd.Index(np.arange(1, HORIZON_DAYS + 1), name="dia")),
+        "por_hora": (grid.hora_local, pd.Index(np.arange(24), name="hora_local")),
+        "noche": (np.isin(grid.hora_local, NIGHT_HOURS).astype("int8"),
+                  pd.Index(["de 06:00 a 18:00", "de 18:00 a 06:00"], name="franja")),
+    })
+    for name, (labels, categories) in (segments or {}).items():
+        groupings[("segmento", name)] = (labels, pd.Index(categories))
+    return groupings
+
+
 def evaluate(y_true, y_pred, mask, grid, scale, energy_scale, segments=None):
     """Todas las tablas de métricas de un modelo en un pliegue.
 
@@ -167,16 +196,7 @@ def evaluate(y_true, y_pred, mask, grid, scale, energy_scale, segments=None):
     Devuelve un dict de DataFrames: por_paso, por_dia, por_hora, noche, energia_diaria y, si se
     pasan segmentos, por_segmento.
     """
-    groupings = {
-        "por_paso": (np.broadcast_to(np.arange(MAX_STEPS), grid.day.shape), pd.Index(grid.steps, name="paso")),
-        "por_dia": (grid.day.astype("int64") - 1, pd.Index(np.arange(1, HORIZON_DAYS + 1), name="dia")),
-        "por_hora": (grid.hora_local, pd.Index(np.arange(24), name="hora_local")),
-        "noche": (np.isin(grid.hora_local, NIGHT_HOURS).astype("int8"),
-                  pd.Index(["de 06:00 a 18:00", "de 18:00 a 06:00"], name="franja")),
-    }
-    for name, (labels, categories) in (segments or {}).items():
-        groupings[("segmento", name)] = (labels, pd.Index(categories))
-
+    groupings = evaluation_groupings(grid, segments)
     sums = household_sums_by_grouping(
         y_true, y_pred, mask, {name: (labels, len(groups)) for name, (labels, groups) in groupings.items()})
     tables = {name: summarize(sums[name], scale, groups)

@@ -6,7 +6,7 @@ from src.evaluation.metrics import (daily_energy_sums, energy_scale, evaluate, g
                                     summarize_daily_energy)
 from src.evaluation.panel import build_panel
 from src.evaluation.splits import VALIDATION, Fold, evaluation_mask, forecast_grid, gather
-from conftest import hours_between
+from tests.conftest import hours_between
 
 # Dos hogares, un origen y cuatro horas
 Y_TRUE = np.array([[[1.0, 1.0, 1.0, 1.0]], [[2.0, 2.0, 2.0, 2.0]]])

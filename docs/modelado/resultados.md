@@ -4,13 +4,14 @@ Equipo 3 · Noviembre de 2026
 
 Este documento reúne las cifras de todos los modelos de consumo para compararlos en un solo sitio. Las reglas con las que se miden están en [decisiones.md](decisiones.md), y el análisis de cada modelo, en su cuaderno.
 
-**Todas las cifras son de validación (2011-2012).** El test (2012-2013) todavía no se ha ejecutado: se usa una sola vez por modelo ([decisiones.md](decisiones.md), sección 2).
+**Todas las cifras son de validación (2011-2012).** El test (2012-2013) todavía no se ha ejecutado ([decisiones.md](decisiones.md), sección 2).
 
 ## En breve
 
 - **El umbral es la media de 7 días.** Es la mejor referencia sin sesgo: MASE de 0,81 el día 1 a 0,90 el día 14 y error de la energía diaria del 18,4 al 22,8 %.
-- **La mediana de 7 días tiene menos MASE, pero subestima el consumo un 11,8 %.** Superarla en MASE no basta si es a costa del sesgo.
-- **Lo más difícil es el invierno, los fines de semana y los días de calor.** En los días de 30 °C o más, la media de 7 días subestima el consumo un 14,9 %.
+- **La mediana de 7 días tiene menos MASE, pero subestima el consumo un 11,8 % en total.** Superarla en MASE no basta si es a costa del sesgo.
+- **El mayor error de la media de 7 días está en el invierno y los fines de semana.** Su mayor sesgo, aparte de las casas vacías, está en los días de 30 °C o más, en los que subestima el consumo un 14,9 % en total.
+- **LightGBM, primera versión: pasa el umbral los 14 días.** MASE de 0,78 el día 1 y 0,86 el día 14, error de la energía diaria del 16,8 al 20,5 % y sesgo mediano entre −0,4 % y +0,2 %. De noche también gana (0,777 frente a 0,788). Los días de calor empata en error de la energía diaria con mucho menos sesgo, y solo pierde en MASE horario (sección 1.5).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
 
 ## Estado
@@ -19,7 +20,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 |---|---|---|---|
 | Referencias horarias | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/baselines.ipynb) |
 | Referencias de semanas y meses | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/baselines.ipynb), sección 4 |
-| LightGBM | Pendiente | Pendiente | |
+| LightGBM | Hecha, primera versión | Pendiente | [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb) |
 | LSTM | Pendiente | Pendiente | |
 | TFT | Pendiente | Pendiente | |
 | Chronos-2 | Pendiente | Pendiente | |
@@ -30,7 +31,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **Día.** Día de horizonte: el 1 es el día del origen y el 14, trece días después.
 - **MASE.** Error absoluto medio del hogar dividido por el de copiar la hora de 24 horas antes en el periodo de ajuste. Menos es mejor. Se da la mediana de los 300 hogares.
 - **Energía diaria.** Error absoluto medio de la energía de un día, en % de la energía diaria media del hogar. Se da la mediana de los 300 hogares.
-- **Sesgo.** De todas las horas juntas, en %. Es positivo si el modelo sobrestima el consumo. Un sesgo negativo da más autonomía de la real.
+- **Sesgo.** En %. Es positivo si el modelo sobrestima el consumo. Un sesgo negativo da más autonomía de la real. Se da de dos formas: la mediana de los hogares, que es la que entra en el umbral, y el total, con las horas de todos los hogares juntas, donde pesan más los que más consumen.
 - **En negrita**, la referencia que fija el umbral.
 
 ## 1. Consumo horario, hasta 14 días
@@ -44,63 +45,121 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | Persistencia de 24 h | 0,94 | 1,00 | 0,99 | 1,03 | 19,6 % | 22,0 % | 24,0 % | 26,0 % |
 | Persistencia de 168 h | 0,99 | 0,99 | 0,99 | 1,03 | 24,0 % | 24,1 % | 24,0 % | 26,0 % |
 | Climatología | 0,96 | 0,96 | 0,97 | 0,97 | 26,4 % | 26,4 % | 26,5 % | 26,4 % |
+| LightGBM | 0,78 | 0,80 | 0,83 | 0,86 | 16,8 % | 17,8 % | 19,4 % | 20,5 % |
 
 ### 1.2 Sesgo
 
-Las dos últimas columnas juntan los 14 días. La franja de 18:00 a 06:00 es la que cubre la batería sin sol.
+Las dos primeras columnas son la mediana de los hogares. Las demás son el sesgo total, y las dos últimas juntan los 14 días. La franja de 18:00 a 06:00 es la que cubre la batería sin sol.
 
-| Modelo | Día 1 | Día 14 | De 06:00 a 18:00 | De 18:00 a 06:00 |
-|---|---|---|---|---|
-| **Media de 7 días** | **0,0 %** | **+0,1 %** | **−0,1 %** | **0,0 %** |
-| Mediana de 7 días | −11,8 % | −11,8 % | −15,6 % | −8,5 % |
-| Persistencia de 24 h | 0,0 % | 0,0 % | −0,1 % | 0,0 % |
-| Persistencia de 168 h | 0,0 % | 0,0 % | −0,1 % | 0,0 % |
-| Climatología | +6,3 % | +6,4 % | +6,7 % | +5,8 % |
+| Modelo | Día 1 | Día 14 | Día 1, total | Día 14, total | De 06:00 a 18:00, total | De 18:00 a 06:00, total |
+|---|---|---|---|---|---|---|
+| **Media de 7 días** | **0,0 %** | **0,0 %** | **0,0 %** | **+0,1 %** | **−0,1 %** | **0,0 %** |
+| Mediana de 7 días | −11,4 % | −11,7 % | −11,8 % | −11,8 % | −15,6 % | −8,5 % |
+| Persistencia de 24 h | 0,0 % | 0,0 % | 0,0 % | 0,0 % | −0,1 % | 0,0 % |
+| Persistencia de 168 h | 0,0 % | 0,0 % | 0,0 % | 0,0 % | −0,1 % | 0,0 % |
+| Climatología | +5,0 % | +4,9 % | +6,3 % | +6,4 % | +6,7 % | +5,8 % |
+| LightGBM | +0,1 % | 0,0 % | +0,1 % | 0,0 % | −0,3 % | +0,1 % |
 
 ### 1.3 El umbral, día a día
 
-Un modelo aporta en un día de horizonte si su MASE es menor que el de la media de 7 días y su sesgo y su error de la energía diaria no son peores ([decisiones.md](decisiones.md), sección 3). La última columna es solo la referencia del MAE.
+Cuándo aporta un modelo está en [decisiones.md](decisiones.md), sección 3. Las cifras son medianas de los hogares. El sesgo es solo informativo, porque la regla lo compara con una tolerancia fija, y la última columna es la referencia del MAE.
 
 | Día | MASE | Sesgo | Energía diaria | MASE de la mediana de 7 días |
 |---|---|---|---|---|
-| 1 | 0,814 | +0,01 % | 18,4 % | 0,763 |
-| 2 | 0,824 | +0,03 % | 19,2 % | 0,777 |
-| 3 | 0,836 | +0,03 % | 19,8 % | 0,786 |
-| 4 | 0,844 | +0,02 % | 20,2 % | 0,796 |
-| 5 | 0,855 | −0,03 % | 20,6 % | 0,803 |
-| 6 | 0,863 | −0,06 % | 21,0 % | 0,807 |
-| 7 | 0,872 | −0,09 % | 21,2 % | 0,817 |
-| 8 | 0,876 | −0,13 % | 21,6 % | 0,822 |
-| 9 | 0,881 | −0,13 % | 21,8 % | 0,827 |
-| 10 | 0,884 | −0,13 % | 22,1 % | 0,830 |
-| 11 | 0,888 | −0,09 % | 22,3 % | 0,833 |
-| 12 | 0,893 | −0,09 % | 22,6 % | 0,839 |
-| 13 | 0,897 | −0,06 % | 22,7 % | 0,839 |
-| 14 | 0,902 | +0,05 % | 22,8 % | 0,844 |
+| 1 | 0,814 | −0,01 % | 18,4 % | 0,763 |
+| 2 | 0,824 | +0,01 % | 19,2 % | 0,777 |
+| 3 | 0,836 | −0,01 % | 19,8 % | 0,786 |
+| 4 | 0,844 | −0,01 % | 20,2 % | 0,796 |
+| 5 | 0,855 | −0,06 % | 20,6 % | 0,803 |
+| 6 | 0,863 | −0,08 % | 21,0 % | 0,807 |
+| 7 | 0,872 | −0,08 % | 21,2 % | 0,817 |
+| 8 | 0,876 | −0,12 % | 21,6 % | 0,822 |
+| 9 | 0,881 | −0,15 % | 21,8 % | 0,827 |
+| 10 | 0,884 | −0,19 % | 22,1 % | 0,830 |
+| 11 | 0,888 | −0,14 % | 22,3 % | 0,833 |
+| 12 | 0,893 | −0,13 % | 22,6 % | 0,839 |
+| 13 | 0,897 | −0,11 % | 22,7 % | 0,839 |
+| 14 | 0,902 | −0,03 % | 22,8 % | 0,844 |
 
 ### 1.4 Por segmento
 
-Con los 14 días juntos. Los segmentos se definen en [decisiones.md](decisiones.md), sección 5. La casa vacía solo aparece en 58 hogares.
+Con los 14 días juntos. Los segmentos se definen en [decisiones.md](decisiones.md), sección 5. La casa vacía solo aparece en 66 hogares.
 
 **MASE**
 
 | Modelo | Laborable | Sábado | Domingo | Festivo | Verano | Otoño | Invierno | Primavera | Navidad | Calor | Casa vacía |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| **Media de 7 días** | **0,83** | **0,90** | **0,93** | **0,84** | **0,72** | **0,77** | **1,14** | **0,81** | **0,76** | **0,82** | **0,86** |
-| Mediana de 7 días | 0,77 | 0,86 | 0,90 | 0,81 | 0,67 | 0,72 | 1,08 | 0,75 | 0,73 | 0,79 | 0,68 |
+| **Media de 7 días** | **0,83** | **0,90** | **0,93** | **0,84** | **0,72** | **0,77** | **1,14** | **0,81** | **0,76** | **0,82** | **0,83** |
+| Mediana de 7 días | 0,77 | 0,86 | 0,90 | 0,81 | 0,67 | 0,72 | 1,08 | 0,75 | 0,73 | 0,79 | 0,67 |
 | Persistencia de 24 h | 1,00 | 1,07 | 1,11 | 0,97 | 0,87 | 0,93 | 1,36 | 0,97 | 0,91 | 0,98 | 0,80 |
-| Persistencia de 168 h | 0,97 | 1,07 | 1,10 | 1,00 | 0,86 | 0,89 | 1,31 | 0,95 | 0,90 | 0,95 | 0,94 |
+| Persistencia de 168 h | 0,97 | 1,07 | 1,10 | 1,00 | 0,86 | 0,89 | 1,31 | 0,95 | 0,90 | 0,95 | 0,89 |
 | Climatología | 0,94 | 1,02 | 1,02 | 0,96 | 0,85 | 0,89 | 1,23 | 0,85 | 0,92 | 0,94 | 1,45 |
+| LightGBM | 0,80 | 0,87 | 0,90 | 0,82 | 0,69 | 0,75 | 1,10 | 0,77 | 0,72 | 0,88 | 0,83 |
 
-**Sesgo (%)**
+**Sesgo total (%)**
 
 | Modelo | Laborable | Sábado | Domingo | Festivo | Verano | Otoño | Invierno | Primavera | Navidad | Calor | Casa vacía |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| **Media de 7 días** | **+1,5** | **−1,2** | **−4,7** | **−6,8** | **+0,2** | **−2,7** | **+0,5** | **+1,7** | **−2,2** | **−14,9** | **+101,0** |
-| Mediana de 7 días | −10,5 | −12,9 | −16,0 | −17,4 | −12,1 | −14,0 | −10,7 | −10,7 | −13,9 | −25,2 | +71,2 |
-| Persistencia de 24 h | +1,5 | −1,2 | −4,7 | −6,0 | 0,0 | −1,8 | +0,5 | +1,0 | −1,6 | −14,7 | +78,4 |
-| Persistencia de 168 h | +0,3 | −0,2 | 0,0 | −6,0 | +0,2 | −2,7 | +0,6 | +1,7 | −2,9 | −16,4 | +102,5 |
-| Climatología | +6,4 | +7,5 | +3,3 | +9,7 | +16,0 | +5,2 | +3,3 | +1,5 | +17,7 | −8,1 | +279,9 |
+| **Media de 7 días** | **+1,5** | **−1,2** | **−4,7** | **−6,8** | **+0,2** | **−2,7** | **+0,5** | **+1,7** | **−2,2** | **−14,9** | **+76,1** |
+| Mediana de 7 días | −10,5 | −12,9 | −16,0 | −17,4 | −12,1 | −14,0 | −10,7 | −10,7 | −13,9 | −25,2 | +49,8 |
+| Persistencia de 24 h | +1,5 | −1,2 | −4,7 | −6,0 | 0,0 | −1,8 | +0,5 | +1,0 | −1,6 | −14,7 | +60,9 |
+| Persistencia de 168 h | +0,3 | −0,2 | 0,0 | −6,0 | +0,2 | −2,7 | +0,6 | +1,7 | −2,9 | −16,4 | +76,5 |
+| Climatología | +6,4 | +7,5 | +3,3 | +9,7 | +16,0 | +5,2 | +3,3 | +1,5 | +17,7 | −8,1 | +242,0 |
+| LightGBM | +0,3 | +0,1 | −1,1 | −3,3 | 0,0 | −4,0 | +1,1 | +2,6 | −0,7 | +2,5 | +87,5 |
+
+### 1.5 LightGBM
+
+Modelo global para los 300 hogares, con el paso *h* como variable y el consumo dividido por la media del hogar en los 28 días anteriores al origen ([lightgbm_model.py](../../src/models/lightgbm_model.py)). Se ejecuta con `python -m src.models.lightgbm_model`, que guarda también la matriz de pronósticos para la simulación de la batería (`data/results/lightgbm_validacion_pronostico.npz`). El análisis está en [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb). Las decisiones que fija están en [decisiones.md](decisiones.md), sección 9 (preguntas 2, 3, 4, 5, 9, 10 y 11).
+
+**Frente al umbral, día a día.** Cumple las tres condiciones los 14 días ([decisiones.md](decisiones.md), sección 3): menos MASE y menos error de la energía diaria que la media de 7 días, y un sesgo mediano entre −0,4 % y +0,2 %, muy dentro de ±2 %.
+
+| Día | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| MASE | 0,781 | 0,802 | 0,811 | 0,819 | 0,824 | 0,826 | 0,830 | 0,836 | 0,840 | 0,846 | 0,849 | 0,850 | 0,852 | 0,855 |
+| MASE de la media de 7 días | 0,814 | 0,824 | 0,836 | 0,844 | 0,855 | 0,863 | 0,872 | 0,876 | 0,881 | 0,884 | 0,888 | 0,893 | 0,897 | 0,902 |
+| Energía diaria | 16,8 % | 17,8 % | 18,1 % | 18,5 % | 18,8 % | 19,0 % | 19,4 % | 19,7 % | 19,8 % | 20,0 % | 20,1 % | 20,4 % | 20,5 % | 20,5 % |
+| Energía diaria de la media de 7 días | 18,4 % | 19,2 % | 19,8 % | 20,2 % | 20,6 % | 21,0 % | 21,2 % | 21,6 % | 21,8 % | 22,1 % | 22,3 % | 22,6 % | 22,7 % | 22,8 % |
+| Sesgo, mediana de los hogares | +0,11 % | +0,09 % | +0,02 % | +0,21 % | +0,04 % | +0,06 % | −0,21 % | −0,32 % | −0,35 % | −0,24 % | −0,12 % | −0,06 % | −0,01 % | +0,01 % |
+| Sesgo total | +0,07 % | +0,13 % | −0,04 % | +0,13 % | 0,00 % | 0,00 % | −0,17 % | −0,30 % | −0,32 % | −0,16 % | −0,07 % | −0,09 % | −0,04 % | −0,01 % |
+
+**De noche** (de 18:00 a 06:00), MASE de 0,777 frente a 0,788. Pierde entre 0,01 y 0,02 de 02:00 a 05:00 y gana entre 0,02 y 0,07 de 07:00 a 22:00.
+
+**Qué se probó.** Todas las cifras son de validación, y cada fila parte de la anterior. La primera versión, con pesos iguales y la estación como variable, ya mejoraba el MASE, pero sobrestimaba el consumo de forma creciente con el horizonte (+0,6 % el día 1 y +2,8 % el día 14) y era peor de noche (0,813 frente a 0,788).
+
+| Cambio | Resultado |
+|---|---|
+| Pesos proporcionales a la escala | **Causa del sesgo.** Sin pesos, las filas con escala muy baja, como la vuelta de una casa vacía, tienen cocientes enormes que dominan la pérdida L2. Con la escala al cuadrado (error en kWh²) el sesgo pasa a −2,4 %; con la escala sin elevar queda en −0,4 %, y el MASE del día 14 baja de 0,89 a 0,86. La escala se toma relativa a la del hogar, para que los hogares que más consumen no pesen más |
+| Temperatura media de los 7 días anteriores y su diferencia con el día pronosticado, en lugar de la estación | Corrige el sesgo por estación (+1,9 % en invierno y −1,8 % en verano con la estación). Con un solo año de ajuste, la estación hace que el modelo repita la evolución de ese año |
+| `CL` de la misma hora del último día y su media de 7 días | La noche pasa de 0,798 a 0,789: el modelo ve el temporizador del termo por separado del resto del consumo |
+| Sensibilidad del hogar al calor y al frío en el periodo de ajuste | Los días de calor pasan de 0,93 a 0,89. Con calor, el modelo sobrestimaba al 79 % de los hogares (+10 % el hogar mediano): aplicaba a todos la subida del aire acondicionado |
+| Identificador del hogar como variable categórica | MASE del día 1 de 0,79 a 0,78 y noche de 0,786 a 0,777. Solo sirve para los hogares del entrenamiento: para uno nuevo se quita (`use_customer=False`) y se vuelve a la fila anterior |
+| Número de árboles con parada temprana (últimos 42 días del ajuste) y reentrenamiento con todo el periodo | Elige 493 árboles. Sin reentrenar, el modelo pierde la entrada del invierno, que es el final del periodo de ajuste, y subestima un 4,4 % en invierno |
+
+Se descartaron:
+
+- **Aprender la corrección sobre la media de 7 días (ancla):** mejoras de milésimas.
+- **Más hojas (127, o 255 con un mínimo de 1.000 filas por hoja):** el MASE apenas cambia (±0,004).
+- **Humedad** (de la hora y media del día): MASE de 0,790 el día 1 y 0,859 el día 14, algo peor.
+- **`GC` y `CL` con un modelo cada uno, sumados:** MASE de 0,805 y 0,871, noche de 0,804 y sesgo mediano de +1,5 % a +1,9 %. Tampoco corrige las horas del `CL` (ver abajo).
+- **Otras pérdidas.** Con L1 o con el objetivo transformado con `log1p`, el modelo predice algo cercano a la mediana: el MASE baja mucho (0,72 y 0,75 el día 1), pero subestima el consumo un 17 % y un 9 %, como la mediana de 7 días. Tweedie (potencia 1,5) tiene un MASE algo menor (0,847 el día 14) y es mejor con calor (0,86, sesgo −0,4 %), pero subestima un 1 % en todo el horizonte. Las tres dan más autonomía de la real, así que se mantiene L2.
+
+| Pérdida | MASE día 1 | MASE día 14 | Sesgo día 1 | Sesgo día 14 | MASE con calor |
+|---|---|---|---|---|---|
+| **L2** | **0,781** | **0,855** | **+0,1 %** | **0,0 %** | **0,88** |
+| Tweedie | 0,780 | 0,847 | −1,3 % | −1,0 % | 0,86 |
+| L1 | 0,721 | 0,784 | −16,7 % | −17,4 % | 0,77 |
+| L2 con `log1p` | 0,754 | 0,813 | −8,7 % | −9,7 % | 0,80 |
+- **Deriva del nivel o reversión a la media distinta entre años, como causas del sesgo:** el consumo frente a la media de 7 días es plano en los dos años y la reversión es parecida.
+
+**Días de calor.** MASE de 0,88 frente a 0,82 de la media de 7 días, pero el mismo error de la energía diaria (21,5 % frente a 21,6 %) y un sesgo de +2,5 % frente a −14,9 %. Con calor el consumo de cada hora es muy asimétrico: la mayoría de los hogares apenas cambia y unos pocos se disparan, así que acertar la media cuesta error absoluto horario. L1, que predice la mediana, tiene un MASE de 0,77 esos días y subestima un 19 %. Ningún cambio en el modelo movió ese MASE: la respuesta del hogar como pendiente con contracción da 0,88, y la temperatura por zona no se probó porque los hogares de Sídney salen peor que los de fuera.
+
+**Las horas del `CL`.** En los 128 hogares con `CL` se toman como sus horas las del día en que su `CL` medio del periodo de ajuste es al menos el 25 % de su consumo medio. En esas horas LightGBM subestima un 3,1 % y en las demás sobrestima un 2,2 % (sesgo mediano), mientras que la media de 7 días queda cerca de 0 en las dos. Aun así tiene menos MASE en ellas (1,24 frente a 1,26), y en la energía del día los dos errores se compensan. Es la condición que la pregunta 4 ponía para probar `GC` y `CL` por separado: se probó y no lo corrige (−3,6 %), así que queda como limitación conocida.
+
+**Temperaturas por encima de las del entrenamiento.** Ningún día de validación supera la máxima del periodo de ajuste (40,6 °C), así que no se puede medir. En los días de 35 a 40,6 °C, los más calurosos que hay, LightGBM sobrestima un 5,2 % y la media de 7 días subestima un 24,9 % (sesgo total), con MASE de 1,00 y 0,85. Por encima de 40,6 °C un árbol no extrapola: repite la respuesta de la hoja más alta, así que con más calor el pronóstico probablemente se quedaría corto. En el año de test sí habrá días así (la ola de calor de enero de 2013), y se verá entonces. La primera versión no les da tratamiento especial.
+
+**Pendiente.**
+
+- **Festivos y otoño.** Sesgo de −3,3 % y −4,0 %, parecido al de la media de 7 días (−6,8 % y −2,7 %).
 
 ## 2. Semanas y meses
 
@@ -133,11 +192,11 @@ Energía de bloques de 7 días (semana) y de 28 días (mes), según los días de
 |---|---|
 | 1.1, MASE | `por_dia`, columna `mase_mediana` |
 | 1.1, energía diaria | `energia_diaria`, columna `error_energia_mediana` |
-| 1.2, días 1 y 14 | `por_dia`, columna `sesgo_total` |
+| 1.2, días 1 y 14 | `por_dia`, columnas `sesgo_mediana` y `sesgo_total` |
 | 1.2, franjas | `noche`, columna `sesgo_total` |
 | 1.4, MASE y sesgo | `por_segmento`, columnas `mase_mediana` y `sesgo_total` |
 | 2, error y sesgo | `summarize_blocks` de `src/models/energy_baselines.py`: `error_mediana` y `sesgo_total` |
 
 3. Actualizar la tabla de estado con el enlace a su cuaderno. La comparación con el umbral en los 14 días (1.3) va en el cuaderno.
 
-Las tablas completas de las referencias se generan con `python -m src.models.baselines` y se guardan en `data/results/`, que no se sube a git.
+Las tablas completas de las referencias y los umbrales se generan con `python -m src.models.baselines` y se guardan en `data/results/`, que no se sube a git.

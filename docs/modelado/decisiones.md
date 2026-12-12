@@ -91,7 +91,16 @@ Las métricas están en `quantile_metrics.py`. Se calculan en cada hogar y se re
 | Anchura | Cuantil superior menos inferior, en kWh y en unidades de la escala del MASE | Es menor, a igual cobertura |
 | Winkler | Anchura + (2/α) × lo que el real se sale del intervalo, con α = 1 − la cobertura nominal | Es menor. Junta cobertura y anchura |
 
-Todavía no hay una referencia cuantílica ni un umbral para estos modelos. Se añadirán a esta sección.
+#### El umbral de los pronósticos cuantílicos
+
+La referencia son los **cuantiles de 28 días**: los siete cuantiles de la misma hora en los 28 días anteriores al origen (§7). Las cifras están en [resultados.md](resultados.md) (sección 1.6). Las calcula `python -m src.models.baselines`, que las guarda en `data/results/umbral_validacion_cuantiles_pinball.parquet` y `umbral_validacion_cuantiles_cobertura.parquet`. Un modelo cuantílico aporta si cumple las dos condiciones:
+
+- **Pinball.** En cada día *k*, su pinball media de los siete cuantiles (la fila «media», mediana de los hogares) es menor que la de la referencia: de 0,235 el día 1 a 0,258 el día 14.
+- **Cobertura.** Su intervalo del 80 % cubre entre el 75 y el 85 % de las horas, con todas las horas de los 14 días juntas.
+
+Además, su pronóstico puntual, la media, tiene que pasar el umbral de las referencias, como cualquier otro modelo.
+
+La pinball se exige día a día, como el MASE, porque mide a la vez el centro y la anchura, y es la cifra que ordena los modelos. La cobertura se mide con todas las horas juntas, porque la cobertura nominal se refiere a todas las horas y la de un solo hogar varía mucho. La de cada día y cada hogar se da como información: con CQR por día de horizonte, un modelo calibrado debería cumplir la banda también día a día. La banda de ±5 puntos es una convención, como los ±2 % del sesgo. La referencia no la cumple (70,9 %): con 28 valores, sus intervalos son estrechos de por sí (resultados.md, sección 1.6). Por eso la cobertura se compara con una banda fija y no con la de la referencia.
 
 ## 4. Qué horas se evalúan
 
@@ -140,6 +149,8 @@ Las referencias no se entrenan: cada pronóstico sale del consumo anterior al or
 | Climatología del hogar | Media del hogar en el periodo de ajuste para la misma estación, tipo de día y hora local. El tipo de día es laborable o no laborable: sábado, domingo, festivo o laborable de Navidad | Hacia ella converge cualquier modelo en los horizontes largos |
 
 Todas predicen `demand_kwh`. Las referencias para semanas y meses están en la §8.
+
+La referencia de los modelos cuantílicos, **cuantiles de 28 días**, da los siete cuantiles de `QUANTILES` de la misma hora en los 28 días anteriores al origen, con interpolación lineal. Igual que la media de 7 días, repite los mismos valores en los 14 días de horizonte. Fija el umbral de los pronósticos cuantílicos (§3).
 
 ## 8. Semanas y meses
 

@@ -12,6 +12,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **La mediana de 7 días tiene menos MASE, pero subestima el consumo un 11,8 % en total.** Superarla en MASE no basta si es a costa del sesgo.
 - **El mayor error de la media de 7 días está en el invierno y los fines de semana.** Su mayor sesgo, aparte de las casas vacías, está en los días de 30 °C o más, en los que subestima el consumo un 14,9 % en total.
 - **LightGBM, primera versión: pasa el umbral los 14 días.** MASE de 0,78 el día 1 y 0,86 el día 14, error de la energía diaria del 16,8 al 20,5 % y sesgo mediano entre −0,4 % y +0,2 %. De noche también gana (0,777 frente a 0,788). Los días de calor empata en error de la energía diaria con mucho menos sesgo, y solo pierde en MASE horario (sección 1.5).
+- **Cuantiles: la referencia cubre menos de lo nominal.** Con los cuantiles de la misma hora en los 28 días anteriores, el intervalo del 80 % cubre el 70,9 % de las horas, y la pinball media va de 0,235 el día 1 a 0,258 el día 14. Un modelo cuantílico aporta si tiene menos pinball los 14 días y su intervalo del 80 % cubre entre el 75 y el 85 % (sección 1.6).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
 
 ## Estado
@@ -20,6 +21,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 |---|---|---|---|
 | Referencias horarias | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/models/baselines.ipynb) |
 | Referencias de semanas y meses | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/models/baselines.ipynb), sección 4 |
+| Referencia de cuantiles | Hecha | Pendiente, con el primer modelo cuantílico | |
 | LightGBM | Hecha, primera versión | Pendiente | [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb) |
 | LSTM | Pendiente | Pendiente | |
 | TFT | Pendiente | Pendiente | |
@@ -32,6 +34,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **MASE.** Error absoluto medio del hogar dividido por el de copiar la hora de 24 horas antes en el periodo de ajuste. Menos es mejor. Se da la mediana de los 300 hogares.
 - **Energía diaria.** Error absoluto medio de la energía de un día, en % de la energía diaria media del hogar. Se da la mediana de los 300 hogares.
 - **Sesgo.** En %. Es positivo si el modelo sobrestima el consumo. Un sesgo negativo da más autonomía de la real. Se da de dos formas: la mediana de los hogares, que es la que entra en el umbral, y el total, con las horas de todos los hogares juntas, donde pesan más los que más consumen.
+- **Cuantiles.** Pinball, cobertura, anchura y Winkler ([decisiones.md](decisiones.md), sección 3). La pinball, la anchura y el Winkler están en unidades de la escala del MASE y se da la mediana de los hogares. La cobertura es el % de horas con el real dentro del intervalo, con todas las horas juntas.
 - **En negrita**, la referencia que fija el umbral.
 
 ## 1. Consumo horario, hasta 14 días
@@ -161,6 +164,43 @@ Se descartaron:
 
 - **Festivos y otoño.** Sesgo de −3,3 % y −4,0 %, parecido al de la media de 7 días (−6,8 % y −2,7 %).
 
+### 1.6 Cuantiles: la referencia y el umbral
+
+La referencia de los modelos cuantílicos son los cuantiles de la misma hora en los 28 días anteriores al origen ([decisiones.md](decisiones.md), §7). Cuándo aporta un modelo cuantílico está en [decisiones.md](decisiones.md), sección 3. La pinball, la anchura y el Winkler están en unidades de la escala del MASE y son la mediana de los hogares. La cobertura junta todas las horas de todos los hogares.
+
+| Intervalo | Cobertura | Cobertura, mediana de los hogares | Anchura | Winkler |
+|---|---|---|---|---|
+| 90 % | 80,2 % | 80,7 % | 2,82 | 5,32 |
+| **80 %** | **70,9 %** | 71,4 % | 2,12 | 4,07 |
+| 50 % | 43,7 % | 44,1 % | 1,03 | 2,65 |
+
+**El umbral, día a día.** La pinball media de los siete cuantiles de la referencia (la fila «media») y, como información, la cobertura de su intervalo del 80 %.
+
+| Día | Pinball media | Cobertura del 80 % |
+|---|---|---|
+| 1 | 0,235 | 73,0 % |
+| 2 | 0,238 | 72,5 % |
+| 3 | 0,241 | 72,1 % |
+| 4 | 0,243 | 71,8 % |
+| 5 | 0,245 | 71,4 % |
+| 6 | 0,247 | 71,1 % |
+| 7 | 0,249 | 70,8 % |
+| 8 | 0,252 | 70,5 % |
+| 9 | 0,253 | 70,3 % |
+| 10 | 0,253 | 70,1 % |
+| 11 | 0,255 | 69,9 % |
+| 12 | 0,256 | 69,7 % |
+| 13 | 0,258 | 69,5 % |
+| 14 | 0,258 | 69,3 % |
+
+- **La referencia cubre menos de lo nominal en los tres intervalos**, y menos cuanto más lejos está el día: el del 80 % cubre del 73,0 % el día 1 al 69,3 % el día 14. No pasaría su propio umbral de cobertura.
+- **La mediana está bien centrada y fallan las colas.** El real queda por debajo del cuantil 0,5 en el 49,9 % de las horas, pero por debajo del 0,05 en el 10,6 % y por encima del 0,95 en el 9,2 %. Los intervalos son demasiado estrechos, no están desplazados.
+- **Una parte se debe a tener solo 28 valores.** Con 28 valores independientes, el intervalo del 80 % entre cuantiles interpolados cubre de media 80 × 27/29 = 74,5 %, aunque el consumo no cambie con el tiempo (`test_recent_quantiles_are_sorted_and_evaluable`). El resto, hasta el 70,9 %, se debe a que el consumo cambia de un mes a otro, y crece con el horizonte.
+- **Por segmento** (intervalo del 80 %). Cubre peor los festivos (66,4 %), el otoño (67,9 %) y los fines de semana (68,8 % el sábado y 69,0 % el domingo). El invierno tiene la mayor pinball (0,317, frente a 0,202 del verano). De noche cubre el 70,4 % y de día, el 71,3 %.
+- **Casa vacía.** Cubre el 50,9 % de las horas, y la mediana de los 66 hogares con días vacíos, el 29,2 %. Los 28 días anteriores suelen ser con la casa ocupada, así que los cuantiles quedan muy por encima del consumo.
+
+Las tablas completas están en `data/results/referencia_cuantiles_validacion_*.parquet`, el umbral en `umbral_validacion_cuantiles_pinball.parquet` y `umbral_validacion_cuantiles_cobertura.parquet`, y los cuantiles en `cuantiles_cuantiles_28_dias_validacion.npz`, para compararlos con `comparar_cuantiles`.
+
 ## 2. Semanas y meses
 
 Energía de bloques de 7 días (semana) y de 28 días (mes), según los días de antelación entre el origen y el inicio del bloque ([decisiones.md](decisiones.md), sección 8). En negrita, la mejor referencia de cada antelación, que es el umbral.
@@ -197,6 +237,13 @@ Energía de bloques de 7 días (semana) y de 28 días (mes), según los días de
 | 1.4, MASE y sesgo | `por_segmento`, columnas `mase_mediana` y `sesgo_total` |
 | 2, error y sesgo | `summarize_blocks` de `src/models/energy_baselines.py`: `error_mediana` y `sesgo_total` |
 
-3. Actualizar la tabla de estado con el enlace a su cuaderno. La comparación con el umbral en los 14 días (1.3) va en el cuaderno.
+   Un modelo cuantílico añade además su fila en la sección 1.6, con las tablas de `evaluate_quantile_forecast` (`src/evaluation/quantile_metrics.py`). Su pronóstico puntual, la media, va en las tablas de arriba como cualquier otro modelo.
+
+| Tabla | De dónde sale |
+|---|---|
+| 1.6, intervalos | `intervalos`, columnas `cobertura_total`, `cobertura_mediana`, `anchura_mediana` y `winkler_mediana` |
+| 1.6, día a día | `cuantiles_por_dia`, fila `media`, columna `pinball_mediana`, e `intervalos_por_dia`, intervalo `80%`, columna `cobertura_total` |
+
+3. Actualizar la tabla de estado con el enlace a su cuaderno. La comparación con el umbral en los 14 días (1.3, y 1.6 si es cuantílico) va en el cuaderno.
 
 Las tablas completas de las referencias y los umbrales se generan con `python -m src.models.baselines` y se guardan en `data/results/`, que no se sube a git.

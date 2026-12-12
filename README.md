@@ -200,7 +200,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/evaluation/cqr.py` | Calibración CQR de intervalos ya calculados |
 | `src/evaluation/comparar_cuantiles.py` | Compara los cuantiles de varios modelos (TFT, LightGBM con CQR) |
 | `src/evaluation/runner.py` | Prepara la evaluación de un pliegue y guarda las tablas |
-| `src/models/baselines.py` | Los cinco modelos de referencia horarios |
+| `src/models/baselines.py` | Los cinco modelos de referencia horarios y la referencia de cuantiles |
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |
 | `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
 
@@ -210,7 +210,7 @@ Las referencias se evalúan en el pliegue de validación con:
 python -m src.models.baselines
 ```
 
-Tarda unos minutos y guarda en `data/results/` las tablas (`referencias_validacion_*.parquet`) y los umbrales (`umbral_validacion_*.parquet`). El cuaderno [baselines.ipynb](notebooks/models/baselines.ipynb) los lee, y las cifras están en [resultados.md](docs/modelado/resultados.md). El pliegue de test solo se ejecuta si se pide de forma explícita, con `--fold test --confirmo-test` ([decisiones.md](docs/modelado/decisiones.md), sección 2).
+Tarda unos minutos y guarda en `data/results/` las tablas (`referencias_validacion_*.parquet` y, de la referencia de cuantiles, `referencia_cuantiles_validacion_*.parquet`), sus cuantiles (`cuantiles_cuantiles_28_dias_validacion.npz`, para `comparar_cuantiles`) y los umbrales (`umbral_validacion_*.parquet`). El cuaderno [baselines.ipynb](notebooks/models/baselines.ipynb) los lee, y las cifras están en [resultados.md](docs/modelado/resultados.md). El pliegue de test solo se ejecuta si se pide de forma explícita, con `--fold test --confirmo-test` ([decisiones.md](docs/modelado/decisiones.md), sección 2).
 
 LightGBM se entrena y se evalúa igual:
 

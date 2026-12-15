@@ -41,3 +41,4 @@ desktop.ini
 *.log
 *.tmp
 .cache/
+lightning_logs/

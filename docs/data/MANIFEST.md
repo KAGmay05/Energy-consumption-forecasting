@@ -26,11 +26,25 @@ El zip contiene los tres CSV, un PDF con las notas originales de Ausgrid y el RE
 | `ausgrid_2011_2012.csv` | `Solar home 2011-2012.csv` | `A7D6ABD1369311A5566E00D249141FD8AEC28E9FABA0BC928788607D961FC8C8` | 270.304 | 2026-11-10 |
 | `ausgrid_2012_2013.csv` | `Solar home 2012-2013.csv` | `E4BE46B3C9991C65735A9545319A2F1C33BE8E639C75A17A88E0323A8E5098BE` | 268.557 | 2026-11-10 |
 
+### Ficha
+
+| Campo | Valor |
+|---|---|
+| Institución | Ausgrid, distribuidora eléctrica de Nueva Gales del Sur (NSW), Australia |
+| Periodo y resolución | 2010-07-01 a 2013-06-30, cada 30 minutos |
+| Clientes | 300, todos con consumo general (`GC`) y generación FV medida (`GG`). `CL`, en ~46 % de los días de cliente |
+| Filas por categoría | `GC` y `GG`: 109.500 en 2010-2011, 109.800 en 2011-2012 y 109.419 en 2012-2013 (G14). `CL`: 50.735, 50.704 y 49.719 |
+| Valores | De 0 a 7,8 kWh por 30 minutos |
+| Capacidad FV | Media de 1,68 kWp por cliente, mediana de 1,50 y rango de 1,0 a 9,99 |
+| Ubicación | 100 códigos postales de NSW |
+| Tamaño | ~55 MB comprimido |
+| Consultado el | 2026-11-10 |
+
 ### Esquema (los tres archivos)
 
 - **Disposición:** formato ancho. Cada fila es una combinación `(cliente, día, categoría de consumo)`.
 - **La primera línea de cada archivo es un título**, no la cabecera. La cabecera real está en la **línea 2 (índice 1)**. Se lee con `skiprows=1`, o detectando automáticamente la primera línea que empieza por `Customer`.
-- **Columnas descriptivas (5):** `Customer` (1..300), `Generator Capacity` (kWp), `Postcode`, `Consumption Category` (`GC` / `CL` / `GG`), `date`.
+- **Columnas descriptivas (5):** `Customer` (1..300), `Generator Capacity` (kWp), `Postcode`, `Consumption Category` (`GC` / `CL` / `GG`), `date`. No coinciden con las del PDF oficial, que son `Customer`, `Postcode`, `Generator Capacity`, `Consumption` y `Date`.
 - **48 columnas de media hora:** `0:30` … `23:30`, `0:00`. kWh por intervalo de 30 minutos, positivos tanto en consumo como en generación.
 - **`Row Quality`:** solo aparece en 2011-2012 y 2012-2013, siempre vacía. No existe en 2010-2011.
 
@@ -51,7 +65,7 @@ El zip contiene los tres CSV, un PDF con las notas originales de Ausgrid y el RE
 
 ### Licencia
 
-CC-BY 3.0 Australia. Publicado originalmente por Ausgrid en 2014; metadatos en https://data.gov.au/data/en/dataset/nsw-solar-home-electricty-data.
+CC-BY 3.0 Australia, según el README del espejo. Publicado originalmente por Ausgrid en 2014; la página original (ausgrid.com.au) ya no está en línea. Metadatos en https://data.gov.au/data/en/dataset/nsw-solar-home-electricty-data.
 
 ### Cómo reproducirlo (Ausgrid)
 

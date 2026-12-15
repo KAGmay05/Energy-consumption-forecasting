@@ -130,3 +130,14 @@ def evaluate_blocks(panel, fold, energy_scale, leads=LEADS, column="demand_kwh")
                 summary = summarize_blocks(real, predicted, length * energy_scale)
                 rows.append({"bloque": block, "antelacion": lead, "referencia": reference, **summary})
     return pd.DataFrame(rows).set_index(["bloque", "antelacion", "referencia"])
+
+
+def block_threshold(blocks):
+    """Umbral de semanas y meses: la referencia con menos error de cada bloque y antelación.
+
+    blocks es la tabla de evaluate_blocks.
+    """
+    best = blocks["error_mediana"].unstack("referencia").idxmin(axis=1)
+    rows = [(block, lead, reference) for (block, lead), reference in best.items()]
+    table = blocks.loc[rows, ["error_mediana", "sesgo_total"]].reset_index("referencia")
+    return table.reindex(list(BLOCK_DAYS), level="bloque")

@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 
 from src.features.calendar import day_calendar, local_date
+from src.features.weather import WEATHER_PATH
 
-WEATHER_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "era5_processed.parquet"
 HEAT_THRESHOLD_C = 30.0
 YES_NO = ["no", "sí"]
 

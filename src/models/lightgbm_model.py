@@ -34,12 +34,16 @@ Entrenamiento
   modelo pierde la transición de estación que precede al año evaluado y subestima en invierno.
 
 Otras opciones de Config, descartadas en validación: target="ancla" (aprender la corrección sobre la
-media de 7 días), use_season=True, weight_power distinto de 1 y más hojas. La versión cuantílica
-(segunda tarea) usará objective="quantile" con un modelo por cuantil.
+media de 7 días), use_season=True, weight_power distinto de 1 y más hojas. La versión cuantílica,
+calibrada con CQR, será un modelo aparte con objective="quantile" y un modelo por cuantil.
 
 Ejecutar como módulo para entrenar y evaluar en el pliegue de validación:
 
     python -m src.models.lightgbm_model
+
+El pliegue de test se ejecuta una sola vez, con la v1 (etiqueta lightgbm-v1 de git):
+
+    python -m src.models.lightgbm_model --fold test --confirmo-test
 """
 import argparse
 import dataclasses
@@ -73,7 +77,8 @@ TARGET_COLUMNS = ("demand_kwh", "gc_kwh", "cl_kwh")
 
 @dataclass
 class Config:
-    """Configuración del modelo. Los valores son la propuesta inicial, POR DECIDIR con validación."""
+    """Configuración del modelo. Config() es la v1, fijada con validación el 2026-12-06 (resultados.md,
+    sección 1.5); no se cambia. Las variantes se prueban pasando campos, p. ej. Config(use_season=True)."""
     params: dict = field(default_factory=lambda: {
         "objective": "regression",
         "learning_rate": 0.05,

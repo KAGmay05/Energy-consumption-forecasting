@@ -2,7 +2,7 @@
 
 Proyecto de aprendizaje automático para predecir el consumo de portadores energéticos y estimar cuánto dura la autonomía energética a partir de la capacidad fotovoltaica y los datos meteorológicos.
 
-**Estado (diciembre de 2026).** Los datos están preparados, los modelos de referencia evaluados en validación y la generación FV con pvlib validada. La simulación de la batería y la métrica de cadena están hechas. Lo siguiente es LightGBM (paso 2 del [Plan](Plan.md#5-orden-de-implementación)). Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md) las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
+**Estado (diciembre de 2026).** Los datos están preparados y la generación FV con pvlib, validada. La simulación de la batería y la métrica de cadena están hechas. LightGBM pasa el umbral, la media de 7 días, en validación y en test. LightGBM cuantílico, calibrado con CQR, está evaluado en validación, y del TFT está el código y faltan los resultados. Lo siguiente es el Monte Carlo (paso 4 del [Plan](Plan.md#5-orden-de-implementación)), que necesita antes los escenarios del clima. Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
 
 - [Mapa del proyecto](#mapa-del-proyecto)
 - [Cómo preparar los datos](#cómo-preparar-los-datos)
@@ -30,6 +30,9 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Qué les falta a los datos y cómo se trata (G1 a G17) | [docs/data/gaps.md](docs/data/gaps.md) |
 | Cómo se miden los modelos y qué se ha decidido sobre ellos | [docs/modelado/decisiones.md](docs/modelado/decisiones.md) |
 | Qué error tiene cada modelo y cuál hay que superar | [docs/modelado/resultados.md](docs/modelado/resultados.md) |
+| Cómo se construyó LightGBM y qué se probó | [docs/modelado/lightgbm.md](docs/modelado/lightgbm.md) |
+| Cómo se entrena el TFT y cómo se comparan los cuantiles de varios modelos | [docs/modelado/tft.md](docs/modelado/tft.md) |
+| Qué formato tienen los residuos de LightGBM y cómo se usan en el Monte Carlo | [docs/modelado/formato_residuos.md](docs/modelado/formato_residuos.md) |
 | Cómo se calcula la generación FV, su contrato y su validación | [docs/modelado/generacion.md](docs/modelado/generacion.md) |
 | Cómo se simula la batería, sus parámetros y la métrica de cadena | [docs/modelado/simulacion.md](docs/modelado/simulacion.md) |
 
@@ -43,6 +46,8 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Modelado | [forecasting_eda.ipynb](notebooks/models/forecasting_eda.ipynb) | Análisis exploratorio para el pronóstico de la demanda (solo 2010-2011 y 2011-2012; 2012-2013 se reserva para el test): calendario, distribución del consumo, diferencias entre hogares, estacionalidades, dependencia temporal y relación con el clima. Sus preguntas abiertas se responden en [decisiones.md](docs/modelado/decisiones.md), sección 9 |
 | Modelado | [baselines.ipynb](notebooks/models/baselines.ipynb) | Modelos de referencia y umbral de medición |
 | Modelado | [modelo_lightgbm.ipynb](notebooks/models/modelo_lightgbm.ipynb) | LightGBM frente al umbral: error por paso y por día, sesgo, segmentos e importancia de las variables con SHAP |
+| Modelado | [modelo_lightgbm_cuantiles.ipynb](notebooks/models/modelo_lightgbm_cuantiles.ipynb) | LightGBM cuantílico, con y sin CQR, frente al umbral de cuantiles, y comprobación de los residuos para el Monte Carlo |
+| Modelado | [resultados_test.ipynb](notebooks/models/resultados_test.ipynb) | Resultados en test (2012-2013): LightGBM frente al umbral y la ola de calor de enero de 2013 |
 | Generación | [generacion_pvlib.ipynb](notebooks/generation/generacion_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
 | Simulación | [simulacion_parametros.ipynb](notebooks/simulation/simulacion_parametros.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
 | Simulación | [simulacion_ejemplo_casas.ipynb](notebooks/simulation/simulacion_ejemplo_casas.ipynb) | Recorrido de la simulación con tres casas y cinco días de invierno: tamaños, batería hora a hora y resumen diario |
@@ -203,6 +208,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/models/baselines.py` | Los cinco modelos de referencia horarios y la referencia de cuantiles |
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |
 | `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
+| `src/models/lightgbm_quantiles.py` | LightGBM cuantílico calibrado con CQR, y residuos para el Monte Carlo |
 | `src/models/tft_model.py` | TFT cuantílico a 14 días ([tft.md](docs/modelado/tft.md)) |
 
 Las referencias se evalúan en el pliegue de validación con:
@@ -211,7 +217,7 @@ Las referencias se evalúan en el pliegue de validación con:
 python -m src.models.baselines
 ```
 
-Tarda unos minutos y guarda en `data/results/` las tablas (`referencias_validacion_*.parquet` y, de la referencia de cuantiles, `referencia_cuantiles_validacion_*.parquet`), sus cuantiles (`cuantiles_cuantiles_28_dias_validacion.npz`, para `comparar_cuantiles`) y los umbrales (`umbral_validacion_*.parquet`). El cuaderno [baselines.ipynb](notebooks/models/baselines.ipynb) los lee, y las cifras están en [resultados.md](docs/modelado/resultados.md). El pliegue de test solo se ejecuta si se pide de forma explícita, con `--fold test --confirmo-test` ([decisiones.md](docs/modelado/decisiones.md), sección 2).
+Tarda unos minutos y guarda en `data/results/` las tablas (`referencias_validacion_*.parquet` y, de la referencia de cuantiles, `referencia_cuantiles_validacion_*.parquet`), sus cuantiles (`cuantiles_cuantiles_28_dias_validacion.npz`, para `comparar_cuantiles`) y los umbrales (`umbral_validacion_*.parquet`). El cuaderno [baselines.ipynb](notebooks/models/baselines.ipynb) los lee, y las cifras están en [resultados.md](docs/modelado/resultados.md). El pliegue de test solo se ejecuta si se pide de forma explícita, con `--fold test --confirmo-test`, y una sola vez por modelo ([decisiones.md](docs/modelado/decisiones.md), sección 2). Las referencias y LightGBM ya se han ejecutado en test: sus cifras están en [resultados.md](docs/modelado/resultados.md), secciones 1.7 y 2.1.
 
 LightGBM se entrena y se evalúa igual:
 
@@ -220,6 +226,23 @@ python -m src.models.lightgbm_model
 ```
 
 Tarda unos 6 minutos. Guarda las tablas en `data/results/lightgbm_validacion_*.parquet`, el modelo en `lightgbm_validacion.txt` y la matriz de pronósticos en kWh, para la simulación de la batería, en `lightgbm_validacion_pronostico.npz` (se lee con `load_forecast` de `src/models/lightgbm_model.py`).
+
+Su versión cuantílica, calibrada con CQR:
+
+```
+python -m src.models.lightgbm_quantiles
+```
+
+Guarda en `data/results/` las tablas, los cuantiles sin calibrar y calibrados (`cuantiles_lightgbm_validacion.npz` y `cuantiles_lightgbm_cqr_validacion.npz`, de 1 GB cada uno; con `--salida` se guardan en otra carpeta) y los residuos para el Monte Carlo (`residuos_lightgbm_validacion.npz`, explicados en [formato_residuos.md](docs/modelado/formato_residuos.md)).
+
+El TFT se entrena con PyTorch, y conviene usar una GPU:
+
+```
+python -m src.models.tft_model --dry-run
+python -m src.models.tft_model
+```
+
+El primer comando solo comprueba los datos y prepara las ventanas, sin entrenar. El resto de las opciones, y cómo comparar sus cuantiles con los de LightGBM, están en [tft.md](docs/modelado/tft.md).
 
 Cualquier otro modelo se evalúa entregando sus pronósticos como una matriz `y_pred` de forma (hogares, orígenes, 337), alineada con el `ForecastGrid` del pliegue:
 
@@ -233,7 +256,7 @@ tables = evaluate_forecast(context, y_pred)
 
 `tables` es un diccionario de tablas: por paso, por día de horizonte, por hora, día y noche, energía diaria y por segmento.
 
-Los tests no necesitan los datos. Se ejecutan desde la raíz del proyecto:
+Los tests no necesitan los datos. La prueba de entrenamiento del TFT se omite si no están instaladas sus bibliotecas. Se ejecutan desde la raíz del proyecto:
 
 ```
 python -m pytest

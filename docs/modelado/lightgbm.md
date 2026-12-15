@@ -25,7 +25,7 @@ Este documento reúne el trabajo de la tarea "LightGBM": qué se construyó, có
 
 ## 2. El encargo y el planteamiento
 
-La segunda parte, después de que estén las métricas de cuantiles, será LightGBM con pérdida cuantílica, calibrado con CQR y guardando los residuos para el Monte Carlo.
+La segunda parte, LightGBM con pérdida cuantílica, calibrado con CQR y con los residuos para el Monte Carlo, está en [resultados.md](resultados.md), sección 1.6, y en [modelo_lightgbm_cuantiles.ipynb](../../notebooks/models/modelo_lightgbm_cuantiles.ipynb).
 
 El planteamiento es el común a todos los modelos de consumo ([decisiones.md](decisiones.md), secciones 1 a 4):
 

@@ -13,6 +13,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **El mayor error de la media de 7 días está en el invierno y los fines de semana.** Su mayor sesgo, aparte de las casas vacías, está en los días de 30 °C o más, en los que subestima el consumo un 14,9 % en total.
 - **LightGBM, primera versión: pasa el umbral los 14 días.** MASE de 0,78 el día 1 y 0,86 el día 14, error de la energía diaria del 16,8 al 20,5 % y sesgo mediano entre −0,4 % y +0,2 %. De noche también gana (0,777 frente a 0,788). Los días de calor empata en error de la energía diaria con mucho menos sesgo, y solo pierde en MASE horario (sección 1.5).
 - **Cuantiles: la referencia cubre menos de lo nominal.** Con los cuantiles de la misma hora en los 28 días anteriores, el intervalo del 80 % cubre el 70,9 % de las horas, y la pinball media va de 0,235 el día 1 a 0,258 el día 14. Un modelo cuantílico aporta si tiene menos pinball los 14 días y su intervalo del 80 % cubre entre el 75 y el 85 % (sección 1.6).
+- **LightGBM cuantílico pasa ese umbral, con y sin CQR.** Pinball media de 0,222 el día 1 a 0,246 el día 14 sin calibrar, y de 0,223 a 0,247 con CQR. El intervalo del 80 % cubre el 77,6 y el 84,5 % (sección 1.6).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
 
 ## Estado
@@ -23,6 +24,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | Referencias de semanas y meses | Hecha | Pendiente, con el primer LightGBM | [baselines.ipynb](../../notebooks/models/baselines.ipynb), sección 4 |
 | Referencia de cuantiles | Hecha | Pendiente, con el primer modelo cuantílico | |
 | LightGBM | Hecha, primera versión | Pendiente | [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb) |
+| LightGBM cuantílico | Hecha, con y sin CQR | Pendiente | [modelo_lightgbm_cuantiles.ipynb](../../notebooks/models/modelo_lightgbm_cuantiles.ipynb) |
 | LSTM | Pendiente | Pendiente | |
 | TFT | Pendiente | Pendiente | |
 | Chronos-2 | Pendiente | Pendiente | |
@@ -200,6 +202,45 @@ La referencia de los modelos cuantílicos son los cuantiles de la misma hora en 
 - **Casa vacía.** Cubre el 50,9 % de las horas, y la mediana de los 66 hogares con días vacíos, el 29,2 %. Los 28 días anteriores suelen ser con la casa ocupada, así que los cuantiles quedan muy por encima del consumo.
 
 Las tablas completas están en `data/results/referencia_cuantiles_validacion_*.parquet`, el umbral en `umbral_validacion_cuantiles_pinball.parquet` y `umbral_validacion_cuantiles_cobertura.parquet`, y los cuantiles en `cuantiles_cuantiles_28_dias_validacion.npz`, para compararlos con `comparar_cuantiles`.
+
+#### LightGBM cuantílico
+
+Un modelo por cuantil con la configuración de la primera versión (sección 1.5), sin calibrar y calibrado con CQR ([lightgbm_quantiles.py](../../src/models/lightgbm_quantiles.py)). Se ejecuta con `python -m src.models.lightgbm_quantiles`. El análisis está en [modelo_lightgbm_cuantiles.ipynb](../../notebooks/models/modelo_lightgbm_cuantiles.ipynb). El pronóstico puntual sigue siendo el de la sección 1.5, que pasa su umbral.
+
+**Las dos versiones pasan el umbral:** menos pinball que la referencia los 14 días y cobertura del intervalo del 80 % dentro de la banda del 75 al 85 %.
+
+| Modelo | Intervalo | Cobertura | Cobertura, mediana de los hogares | Anchura | Winkler |
+|---|---|---|---|---|---|
+| LightGBM | 90 % | 87,9 % | 88,5 % | 3,28 | 5,01 |
+| LightGBM | 80 % | 77,6 % | 78,2 % | 2,32 | 3,88 |
+| LightGBM | 50 % | 48,0 % | 48,1 % | 1,10 | 2,54 |
+| LightGBM con CQR | 90 % | 93,3 % | 93,7 % | 3,57 | 5,06 |
+| LightGBM con CQR | 80 % | 84,5 % | 84,9 % | 2,49 | 3,91 |
+| LightGBM con CQR | 50 % | 54,1 % | 54,0 % | 1,17 | 2,53 |
+
+Pinball media y cobertura, día a día:
+
+| Día | Referencia | LightGBM | LightGBM con CQR | Cobertura del 80 %, LightGBM | Cobertura del 80 %, con CQR |
+|---|---|---|---|---|---|
+| 1 | 0,235 | 0,222 | 0,223 | 78,6 % | 83,4 % |
+| 2 | 0,238 | 0,227 | 0,227 | 78,3 % | 83,8 % |
+| 3 | 0,241 | 0,230 | 0,230 | 78,2 % | 84,0 % |
+| 4 | 0,243 | 0,231 | 0,232 | 78,0 % | 84,3 % |
+| 5 | 0,245 | 0,233 | 0,234 | 77,9 % | 84,5 % |
+| 6 | 0,247 | 0,235 | 0,236 | 77,8 % | 84,5 % |
+| 7 | 0,249 | 0,238 | 0,239 | 77,5 % | 84,7 % |
+| 8 | 0,252 | 0,241 | 0,241 | 77,4 % | 84,5 % |
+| 9 | 0,253 | 0,242 | 0,243 | 77,3 % | 84,7 % |
+| 10 | 0,253 | 0,243 | 0,244 | 77,3 % | 84,7 % |
+| 11 | 0,255 | 0,244 | 0,245 | 77,2 % | 84,8 % |
+| 12 | 0,256 | 0,245 | 0,246 | 77,2 % | 84,9 % |
+| 13 | 0,258 | 0,245 | 0,246 | 77,1 % | 85,1 % |
+| 14 | 0,258 | 0,246 | 0,247 | 76,9 % | 85,3 % |
+
+- **La mejora viene del modelo, no de la calibración.** La pinball media con los 14 días juntos es de 0,238 sin calibrar y 0,239 con CQR, frente a 0,250 de la referencia.
+- **El CQR ensancha de más.** El intervalo del 80 % pasa de cubrir el 77,6 % al 84,5 %, cerca del límite de la banda. En los orígenes de calibración, de mayo y junio, el modelo sin reentrenar se queda corto y el consumo se sale sobre todo por arriba: el 15,7 % de las horas supera el cuantil 0,9, pero el 10,4 % queda por debajo del 0,1. CQR corrige los dos lados por igual, así que el extremo inferior baja sin necesitarlo: con CQR, solo el 5,6 % de las horas evaluadas queda por debajo del cuantil 0,1.
+- **Casa vacía.** Es donde más ayuda el CQR: la cobertura del 80 % sube del 56,4 al 75,7 %. En los demás segmentos, con CQR, está entre el 82,4 y el 85,5 %.
+- **Residuos para el Monte Carlo.** Su formato y cómo usarlos están en [formato_residuos.md](formato_residuos.md). Hay que centrarlos antes: tal cual, inflan el consumo simulado un 14 %.
 
 ## 2. Semanas y meses
 

@@ -44,7 +44,9 @@ tft_cqr_<pliegue>_*.parquet: cuantiles, y la media (media_*) y la mediana (media
 """
 import argparse
 import dataclasses
+import gc
 import json
+import shutil
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -319,10 +321,16 @@ def _require_libraries():
 
 
 def make_dataset(frame, config, template=None):
-    """TimeSeriesDataSet de las ventanas. Con template reutiliza sus codificadores y escaladores."""
+    """TimeSeriesDataSet de las ventanas.
+
+    template reutiliza los codificadores y escaladores de otro conjunto: puede ser ese TimeSeriesDataSet
+    o sus parámetros (training.get_parameters()), que pesan casi nada y permiten soltar el original.
+    """
     from pytorch_forecasting import TimeSeriesDataSet
     from pytorch_forecasting.data.encoders import NaNLabelEncoder, TorchNormalizer
 
+    if isinstance(template, dict):
+        return TimeSeriesDataSet.from_parameters(template, frame, predict=False, stop_randomization=True)
     if template is not None:
         return TimeSeriesDataSet.from_dataset(template, frame, predict=False, stop_randomization=True)
     return TimeSeriesDataSet(
@@ -406,7 +414,8 @@ def predict_ratio(model, dataset, config):
     return output[order]
 
 
-def forecast_quantiles(model, training, panel, features, origin_pos, pairs, in_horizon, config, max_groups):
+def forecast_quantiles(model, training, panel, features, origin_pos, pairs, in_horizon, config, max_groups,
+                       cache_dir=None):
     """Cuantiles en kWh de las ventanas pedidas: (cuantiles, hogares, orígenes, MAX_STEPS).
 
     origin_pos son las posiciones de los orígenes y pairs, los pares (hogar, índice de origen) a pronosticar.
@@ -414,6 +423,10 @@ def forecast_quantiles(model, training, panel, features, origin_pos, pairs, in_h
     Las horas sin pronóstico (pares hogar-origen no evaluables y pasos fuera del horizonte) quedan en NaN.
     max_groups es el número de ventanas de entrenamiento: los grupos de cada tanda (de 0 a N − 1) tienen
     que existir ya en el conjunto de entrenamiento, así que una tanda no puede tener más.
+    training puede ser el conjunto de entrenamiento o sus parámetros (ver make_dataset).
+
+    Con cache_dir cada tanda se guarda en disco al terminar y, si el proceso se corta, al repetir la
+    ejecución las tandas ya hechas se leen en vez de recalcularse.
     """
     scales = household_scales(panel["demand_kwh"], origin_pos)
     with warnings.catch_warnings():
@@ -425,13 +438,25 @@ def forecast_quantiles(model, training, panel, features, origin_pos, pairs, in_h
     for start in range(0, len(pairs), chunk):
         part = pairs[start:start + chunk]
         customers, origins = part[:, 0], part[:, 1]
+        done = min(start + chunk, len(pairs))
+        cache_file = None if cache_dir is None else Path(cache_dir) / f"tanda_{start:07d}_{len(part)}.npy"
+        if cache_file is not None and cache_file.exists():
+            y_q[:, customers, origins, :] = np.load(cache_file)
+            print(f"Pronosticadas {done:,} de {len(pairs):,} ventanas (leídas del disco)", flush=True)
+            continue
+        print(f"Pronosticando ventanas {start + 1:,} a {done:,} de {len(pairs):,}...", flush=True)
         scale = scales[customers, origins]
         scale = np.maximum(np.where(np.isfinite(scale), scale, typical[customers]), SCALE_FLOOR)
         frame = window_frame(panel, features, customers, origin_pos[origins], scale, with_target=False)
         ratio = predict_ratio(model, make_dataset(frame, config, template=training), config)
-        kwh = np.maximum(ratio * scale[:, None, None], 0.0).transpose(2, 0, 1)  # (cuantiles, ventanas, pasos)
-        y_q[:, customers, origins, :] = np.sort(kwh, axis=0)
-        print(f"Pronosticadas {min(start + chunk, len(pairs)):,} de {len(pairs):,} ventanas")
+        kwh = np.sort(np.maximum(ratio * scale[:, None, None], 0.0).transpose(2, 0, 1), axis=0)
+        y_q[:, customers, origins, :] = kwh  # (cuantiles, ventanas, pasos)
+        if cache_file is not None:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            np.save(cache_file, kwh.astype("float32"))
+        del frame, ratio, kwh
+        gc.collect()
+        print(f"Pronosticadas {done:,} de {len(pairs):,} ventanas", flush=True)
     y_q[:, :, ~in_horizon] = np.nan
     return y_q
 
@@ -481,15 +506,27 @@ def run(fold, config=None, allow_test=False, output_dir=RESULTS_DIR, dry_run=Fal
     else:
         model = train(training, validation, config, output_dir / name)
     max_groups = len(train_set[0])
+    # Solo hacen falta los parámetros de codificación: se suelta el conjunto de entrenamiento (millones
+    # de filas) para dejar memoria al pronóstico.
+    parameters = training.get_parameters()
+    del training, validation, train_set, val_set
+    gc.collect()
+    cache_root = None
+    if config.checkpoint:
+        ckpt = Path(config.checkpoint)
+        info = ckpt.stat()
+        cache_root = output_dir / name / "tandas" / f"{ckpt.stem}_{info.st_size}_{int(info.st_mtime)}_{config.predict_chunk}"
 
     print("Pronóstico del año evaluado")
     grid = forecast_grid(fold)
-    y_q = forecast_quantiles(model, training, panel, features, panel.positions(grid.origins),
-                             np.argwhere(evaluable_pairs(panel, fold)), grid.in_horizon, config, max_groups)
+    y_q = forecast_quantiles(model, parameters, panel, features, panel.positions(grid.origins),
+                             np.argwhere(evaluable_pairs(panel, fold)), grid.in_horizon, config, max_groups,
+                             cache_dir=None if cache_root is None else cache_root / "evaluacion")
     print("Pronóstico de los orígenes de calibración")
     cal_set = calibration_set(panel, fold, fit_grid, cal)
-    y_q_cal = forecast_quantiles(model, training, panel, features, cal_set["origin_pos"], cal_set["pairs"],
-                                 cal_set["in_horizon"], config, max_groups)
+    y_q_cal = forecast_quantiles(model, parameters, panel, features, cal_set["origin_pos"], cal_set["pairs"],
+                                 cal_set["in_horizon"], config, max_groups,
+                                 cache_dir=None if cache_root is None else cache_root / "calibracion")
     corrections = cqr.calibrate(cal_set["y_true"], y_q_cal, cal_set["mask"], cal_set["day"], context.scale,
                                 config.quantiles, INTERVALS)
     del y_q_cal
@@ -507,6 +544,8 @@ def run(fold, config=None, allow_test=False, output_dir=RESULTS_DIR, dry_run=Fal
                  y_q=forecast, media=mean, **extra)
         save_tables(tables, output_dir, f"{label}_{fold.name}")
         results[label] = tables
+    if cache_root is not None:
+        shutil.rmtree(cache_root, ignore_errors=True)  # ya está todo guardado en los .npz
     return results
 
 

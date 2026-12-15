@@ -203,6 +203,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/models/baselines.py` | Los cinco modelos de referencia horarios y la referencia de cuantiles |
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |
 | `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
+| `src/models/tft_model.py` | TFT cuantílico a 14 días ([tft.md](docs/modelado/tft.md)) |
 
 Las referencias se evalúan en el pliegue de validación con:
 

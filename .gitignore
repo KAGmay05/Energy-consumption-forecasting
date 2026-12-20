@@ -9,6 +9,7 @@ data/processed/*
 !data/processed/.gitkeep
 # Tablas de métricas que genera la evaluación; se recrean con los scripts.
 data/results/
+data/energia_cuantiles
 
 # ── Python ────────────────────────────────────────────────────────────
 __pycache__/

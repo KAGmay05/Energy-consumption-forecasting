@@ -2,7 +2,7 @@
 
 Proyecto de aprendizaje automático para predecir el consumo de portadores energéticos y estimar cuánto dura la autonomía energética a partir de la capacidad fotovoltaica y los datos meteorológicos.
 
-**Estado (diciembre de 2026).** Los datos están preparados y la generación FV con pvlib, validada. La simulación de la batería y la métrica de cadena están hechas. LightGBM pasa el umbral, la media de 7 días, en validación y en test. LightGBM cuantílico, calibrado con CQR, está evaluado en validación, y del TFT está el código y faltan los resultados. El modelo de semanas y meses baja su umbral en 15 de 16 casos, en validación y en test. Lo siguiente es el Monte Carlo (paso 4 del [Plan](Plan.md#5-orden-de-implementación)), que necesita antes los escenarios del clima. Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
+**Estado (diciembre de 2026).** Los datos están preparados y la generación FV con pvlib, validada. La simulación de la batería y la métrica de cadena están hechas. LightGBM pasa el umbral, la media de 7 días, en validación y en test. LightGBM cuantílico y el TFT, los dos calibrados con CQR, están evaluados en validación: LightGBM da intervalos algo mejores y el TFT queda más cerca de la cobertura nominal. El modelo de semanas y meses baja su umbral en 15 de 16 casos, en validación y en test. Lo siguiente es el Monte Carlo (paso 4 del [Plan](Plan.md#5-orden-de-implementación)), que necesita antes los escenarios del clima. Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
 
 - [Mapa del proyecto](#mapa-del-proyecto)
 - [Cómo preparar los datos](#cómo-preparar-los-datos)
@@ -32,6 +32,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Qué error tiene cada modelo y cuál hay que superar | [docs/modelado/resultados.md](docs/modelado/resultados.md) |
 | Cómo se construyó LightGBM y qué se probó | [docs/modelado/lightgbm.md](docs/modelado/lightgbm.md) |
 | Cómo se entrena el TFT y cómo se comparan los cuantiles de varios modelos | [docs/modelado/tft.md](docs/modelado/tft.md) |
+| Cómo quedan los cuantiles del TFT frente a los de LightGBM, por día y por segmento | [docs/modelado/resultados_tft_vs_lightgbm.md](docs/modelado/resultados_tft_vs_lightgbm.md) |
 | Qué formato tienen los residuos de LightGBM y cómo se usan en el Monte Carlo | [docs/modelado/formato_residuos.md](docs/modelado/formato_residuos.md) |
 | Cómo se calcula la generación FV, su contrato y su validación | [docs/modelado/generacion.md](docs/modelado/generacion.md) |
 | Cómo se simula la batería, sus parámetros y la métrica de cadena | [docs/modelado/simulacion.md](docs/modelado/simulacion.md) |

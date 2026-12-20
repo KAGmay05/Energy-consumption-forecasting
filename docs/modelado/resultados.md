@@ -15,6 +15,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **LightGBM en test: también pasa el umbral los 14 días.** MASE de 0,77 el día 1 y 0,82 el día 14, frente a 0,81 y 0,88 de la media de 7 días, error de la energía diaria del 16,7 al 20,0 % y sesgo mediano entre +0,1 % y +0,5 %. En los dos días más calurosos que los del periodo de ajuste sobrestima el consumo un 11,8 % (sección 1.7).
 - **Cuantiles: la referencia cubre menos de lo nominal.** Con los cuantiles de la misma hora en los 28 días anteriores, el intervalo del 80 % cubre el 70,9 % de las horas, y la pinball media va de 0,235 el día 1 a 0,258 el día 14. Un modelo cuantílico aporta si tiene menos pinball los 14 días y su intervalo del 80 % cubre entre el 75 y el 85 % (sección 1.6).
 - **LightGBM cuantílico pasa ese umbral, con y sin CQR.** Pinball media de 0,222 el día 1 a 0,246 el día 14 sin calibrar, y de 0,223 a 0,247 con CQR. El intervalo del 80 % cubre el 77,6 y el 84,5 % (sección 1.6).
+- **TFT cuantílico: intervalos algo peores que los de LightGBM, pero mejor calibrados.** Su pinball con los 14 días juntos es de 0,246, frente a 0,239 de LightGBM con CQR y 0,250 de la referencia. Con CQR, su intervalo del 80 % cubre el 82,2 %. Su media no pasa el umbral puntual los 14 días, porque en MASE solo bate a la media de 7 días en la segunda parte del horizonte (sección 1.6).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
 - **El modelo de semanas y meses baja ese umbral en 15 de 16 casos.** Error del 11,6 al 15,9 % en el mes y del 14,8 al 19,6 % en la semana a partir de 7 días de antelación. No lo baja en la semana que empieza hoy, que cubre LightGBM horario (sección 2).
 - **El modelo de semanas y meses en test: también baja el umbral en 15 de 16 casos.** Error del 11,4 al 15,1 % en el mes y del 14,5 al 18,3 % en la semana a partir de 7 días de antelación. Su intervalo del 80 % cubre el 80,2 % de las semanas y el 79,2 % de los meses. A 273 días sobrestima un 6 %, en parte por promediar dos años anteriores que consumían más (sección 2.1).
@@ -29,7 +30,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | LightGBM | Hecha, primera versión | Hecho (sección 1.7) | [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb) y, en test, [resultados_test.ipynb](../../notebooks/models/resultados_test.ipynb) |
 | LightGBM cuantílico | Hecha, con y sin CQR | Pendiente | [modelo_lightgbm_cuantiles.ipynb](../../notebooks/models/modelo_lightgbm_cuantiles.ipynb) |
 | LSTM | Pendiente | Pendiente | |
-| TFT | Pendiente. El código está hecho ([tft.md](tft.md)) | Pendiente | |
+| TFT | Hecha, con y sin CQR (sección 1.6) | Pendiente | Sin cuaderno. La comparación con LightGBM está en [resultados_tft_vs_lightgbm.md](resultados_tft_vs_lightgbm.md) |
 | Chronos-2 | Pendiente | Pendiente | |
 | Modelo de semanas y meses | Hecha (sección 2) | Hecho (sección 2.1) | [modelo_semanas_meses.ipynb](../../notebooks/models/modelo_semanas_meses.ipynb) |
 
@@ -244,6 +245,28 @@ Pinball media y cobertura, día a día:
 - **El CQR ensancha de más.** El intervalo del 80 % pasa de cubrir el 77,6 % al 84,5 %, cerca del límite de la banda. En los orígenes de calibración, de mayo y junio, el modelo sin reentrenar se queda corto y el consumo se sale sobre todo por arriba: el 15,7 % de las horas supera el cuantil 0,9, pero el 10,4 % queda por debajo del 0,1. CQR corrige los dos lados por igual, así que el extremo inferior baja sin necesitarlo: con CQR, solo el 5,6 % de las horas evaluadas queda por debajo del cuantil 0,1.
 - **Casa vacía.** Es donde más ayuda el CQR: la cobertura del 80 % sube del 56,4 al 75,7 %. En los demás segmentos, con CQR, está entre el 82,4 y el 85,5 %.
 - **Residuos para el Monte Carlo.** Su formato y cómo usarlos están en [formato_residuos.md](formato_residuos.md). Hay que centrarlos antes: tal cual, inflan el consumo simulado un 14 %.
+
+#### TFT cuantílico
+
+El Temporal Fusion Transformer con pérdida cuantílica, sin calibrar y calibrado con el mismo CQR que LightGBM ([tft.md](tft.md), [tft_model.py](../../src/models/tft_model.py)). Se ejecuta con `python -m src.models.tft_model`. La comparación completa con LightGBM, por día de horizonte y por segmento, está en [resultados_tft_vs_lightgbm.md](resultados_tft_vs_lightgbm.md).
+
+| Modelo | Intervalo | Cobertura | Anchura | Winkler |
+|---|---|---|---|---|
+| TFT | 90 % | 88,8 % | 3,32 | 5,11 |
+| TFT | 80 % | 78,0 % | 2,39 | 4,05 |
+| TFT | 50 % | 46,7 % | 1,07 | 2,64 |
+| TFT con CQR | 90 % | 92,0 % | 3,47 | 5,13 |
+| TFT con CQR | 80 % | 82,2 % | 2,48 | 4,05 |
+| TFT con CQR | 50 % | 51,9 % | 1,13 | 2,64 |
+
+- **Cobertura: pasa.** El intervalo del 80 % cubre el 78,0 % sin calibrar y el 82,2 % con CQR, dentro de la banda del 75 al 85 %.
+- **Pinball: falta compararla día a día.** Con los 14 días juntos es de 0,246, con y sin CQR, por debajo de la de la referencia (0,250). Falta la tabla día a día frente al umbral de arriba (`cuantiles_por_dia`, fila `media`).
+- **Frente a LightGBM con CQR, sus intervalos son algo peores.** Su pinball es un 3 % mayor (0,246 frente a 0,239) y su Winkler es mayor casi todos los días y en casi todos los segmentos. La diferencia es pequeña y baja con el horizonte: en el intervalo del 90 %, va del +1,8 % el día 1 al +0,5 % el día 14.
+- **Queda más cerca de lo nominal.** Con CQR, el TFT se pasa unos 2 puntos en los tres intervalos, y LightGBM, de 3,3 a 4,5. Sus intervalos son algo más estrechos, en parte porque cubren menos.
+- **Pierde en los días de calor y con la casa vacía.** Los días de calor, su Winkler del 90 % es un 6,5 % peor que el de LightGBM. Con la casa vacía, su intervalo del 90 % cubre el 80,3 % de las horas, frente al 86,1 % de LightGBM.
+- **Pronóstico puntual: la media, no la mediana.** La mediana subestima el consumo entre un 16 y un 17 %. La media tiene un MASE de 0,824 a 0,880, un error de la energía diaria del 17,4 al 20,8 % y un sesgo de −0,4 a −1,1 %. Bate a la media de 7 días en energía diaria los 14 días, pero en MASE solo en la segunda parte del horizonte, así que no pasa el umbral de la sección 1.3 los 14 días. LightGBM (sección 1.5) sigue siendo el mejor pronóstico puntual.
+
+Las tablas están en `data/results/tft_validacion_*.parquet` y `tft_cqr_validacion_*.parquet`, y los cuantiles, en `cuantiles_tft_validacion.npz` y `cuantiles_tft_cqr_validacion.npz`.
 
 ### 1.7 Test (2012-2013)
 

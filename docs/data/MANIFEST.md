@@ -10,7 +10,7 @@ Todos los conjuntos de datos usados en la tarea 1. Hay dos fuentes: Ausgrid (des
 ## Nota sobre la reproducibilidad
 
 - **Ausgrid** se descarga **a mano** de un zip del espejo. No hay script de descarga. El zip es un archivo estático; la huella SHA-256 es la garantía de reproducibilidad.
-- **Open-Meteo ERA5** se descarga con `scripts/00_download_weather.py`. El archivo parquet está **congelado**; volver a ejecutar el script puede devolver valores algo distintos si Open-Meteo actualiza su servicio de ERA5. El archivo congelado (su SHA-256 está más abajo) es la referencia válida para este proyecto.
+- **Open-Meteo ERA5** se descarga con `scripts/00_download_weather.py` y, el periodo de 1981 a 2010, con `scripts/01_download_climatology.py`. Los dos archivos parquet están **congelados**; volver a ejecutar los scripts puede devolver valores algo distintos si Open-Meteo actualiza su servicio de ERA5. Los archivos congelados (su SHA-256 está más abajo) son la referencia válida para este proyecto.
 
 ---
 
@@ -108,3 +108,18 @@ CC-BY 3.0 Australia, según el README del espejo. Publicado originalmente por Au
 1. Descargar `weather_task1.zip` de `https://drive.google.com/file/d/1Qde4yv6pQ_0q-lKonvf8FKOLE9zpr0bd/view?usp=sharing` y extraer `era5_sydney_2010_2013.parquet` en `data/weather/`.
 2. Verificar la SHA-256 con `Get-FileHash` o `sha256sum`.
 3. O volver a ejecutar `python scripts/00_download_weather.py`. Descargará datos nuevos de Open-Meteo, que **pueden diferir ligeramente** de la versión congelada. El archivo congelado es la fuente de verdad.
+
+---
+
+## Clima normal — Open-Meteo ERA5, 1981-2010
+
+Los años anteriores a los datos de consumo, para saber qué tiempo es normal en cada época. Lo usa el modelo de semanas y meses ([semanas_meses.md](../modelado/semanas_meses.md)) y sirve para los escenarios climatológicos del Monte Carlo (G10).
+
+| Nombre canónico | SHA-256 | Filas | Periodo |
+|---|---|---|---|
+| `era5_sydney_1981_2010.parquet` | `535ffc55a865fd1f9ef3e1ae11b3cfae87575381bf48d6933a5e80a32bbcc2aa` | 258.552 | 1981-01-01 → 2010-06-30 (horario, UTC) |
+
+- **Parámetros:** los mismos que el archivo de 2010-2013 (punto, modelo `era5`, variables, unidades y zona UTC), salvo las fechas. El viento está en km/h, como en aquel antes de pasar por `weather.py`.
+- **Sin nulos ni horas repetidas.** Termina antes del primer dato de consumo, así que se puede usar en cualquier pliegue sin ver el futuro.
+- **Descargado el:** 2026-12-17, con `python -m scripts.01_download_climatology`, que tarda varios minutos. El script no sobrescribe el archivo si ya existe.
+- **Copia compartida:** pendiente de subir a Drive.

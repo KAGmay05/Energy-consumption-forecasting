@@ -16,6 +16,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **Cuantiles: la referencia cubre menos de lo nominal.** Con los cuantiles de la misma hora en los 28 días anteriores, el intervalo del 80 % cubre el 70,9 % de las horas, y la pinball media va de 0,235 el día 1 a 0,258 el día 14. Un modelo cuantílico aporta si tiene menos pinball los 14 días y su intervalo del 80 % cubre entre el 75 y el 85 % (sección 1.6).
 - **LightGBM cuantílico pasa ese umbral, con y sin CQR.** Pinball media de 0,222 el día 1 a 0,246 el día 14 sin calibrar, y de 0,223 a 0,247 con CQR. El intervalo del 80 % cubre el 77,6 y el 84,5 % (sección 1.6).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
+- **El modelo de semanas y meses baja ese umbral en 15 de 16 casos.** Error del 11,6 al 15,9 % en el mes y del 14,8 al 19,6 % en la semana a partir de 7 días de antelación. No lo baja en la semana que empieza hoy, que cubre LightGBM horario (sección 2).
 
 ## Estado
 
@@ -29,7 +30,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | LSTM | Pendiente | Pendiente | |
 | TFT | Pendiente. El código está hecho ([tft.md](tft.md)) | Pendiente | |
 | Chronos-2 | Pendiente | Pendiente | |
-| Modelo de semanas y meses | Pendiente | Pendiente | |
+| Modelo de semanas y meses | Hecha (sección 2) | Pendiente | [modelo_semanas_meses.ipynb](../../notebooks/models/modelo_semanas_meses.ipynb) |
 
 ## Cómo leer las cifras
 
@@ -346,8 +347,10 @@ Energía de bloques de 7 días (semana) y de 28 días (mes), según los días de
 |---|---|---|---|---|---|---|---|---|
 | Semana: reciente | **13,5** | **16,4** | **17,9** | **20,7** | 25,0 | 28,0 | 30,6 | 31,8 |
 | Semana: año anterior | 23,1 | 23,1 | 23,1 | 23,1 | **23,1** | **23,1** | **23,1** | **23,1** |
+| Semana: modelo | 14,1 | 14,8 | 15,4 | 16,1 | 16,8 | 17,9 | 19,5 | 19,6 |
 | Mes: reciente | **13,7** | **15,8** | **17,5** | 19,6 | 23,0 | 25,8 | 28,5 | 28,5 |
 | Mes: año anterior | 17,8 | 17,8 | 17,8 | **17,8** | **17,8** | **17,8** | **17,8** | **17,8** |
+| Mes: modelo | 11,6 | 12,1 | 12,7 | 12,8 | 14,1 | 14,7 | 15,9 | 15,4 |
 
 **Sesgo (%, todos los bloques juntos)**
 
@@ -355,12 +358,39 @@ Energía de bloques de 7 días (semana) y de 28 días (mes), según los días de
 |---|---|---|---|---|---|---|---|---|
 | Semana: reciente | −0,2 | −0,1 | −0,1 | +0,1 | +1,0 | +1,5 | +4,9 | +5,1 |
 | Semana: año anterior | +6,0 | +6,0 | +6,0 | +6,0 | +6,0 | +6,0 | +6,0 | +6,0 |
+| Semana: modelo | +2,2 | +2,5 | +2,8 | +3,3 | +4,2 | +4,8 | +5,7 | +5,7 |
 | Mes: reciente | +0,2 | +0,5 | +0,9 | +2,1 | +4,0 | +4,5 | +8,2 | +7,9 |
 | Mes: año anterior | +6,5 | +6,5 | +6,5 | +6,5 | +6,5 | +6,5 | +6,5 | +6,5 |
+| Mes: modelo | +2,9 | +3,3 | +3,7 | +4,2 | +4,8 | +5,4 | +6,3 | +6,0 |
+
+**El modelo de semanas y meses** ([semanas_meses.md](semanas_meses.md)) combina el consumo de los últimos 42 días y el de las mismas fechas del año anterior, corregidos por la época con el clima normal de 1981 a 2010 ([energy_model.py](../../src/models/energy_model.py)). Se ejecuta con `python -m src.models.energy_model`.
+
+- **Baja el umbral en 15 de los 16 casos:** entre 1,8 y 5,0 puntos en el mes y entre 1,6 y 6,3 en la semana a partir de 7 días de antelación.
+- **No lo baja en la semana que empieza hoy** (14,1 % frente a 13,5 %). Esa semana y la siguiente le corresponden a LightGBM horario, que sumado tiene un error del 12,0 y del 13,9 %, aunque con clima perfecto.
+- **Sobrestima entre un 2 y un 6 %.** A los plazos largos es el mismo sesgo del año anterior, porque en 2011-2012 se consumió menos que en 2010-2011. No se corrige a mano ([decisiones.md](decisiones.md), sección 8).
+- **La salida del invierno es lo que peor acierta:** con 28 días de antelación sobrestima entre un 8 y un 14 % en agosto y septiembre.
+
+**Cuantiles.** Pinball media de los siete cuantiles, en unidades de la energía media de un bloque del hogar (mediana de los hogares). La referencia es la que fija el umbral en cada antelación, con intervalos construidos igual.
+
+| Bloque y modelo | 0 | 7 | 14 | 28 | 56 | 91 | 182 | 273 |
+|---|---|---|---|---|---|---|---|---|
+| Semana: referencia | 0,042 | 0,051 | 0,057 | 0,066 | 0,068 | 0,068 | 0,068 | 0,068 |
+| Semana: modelo | 0,042 | 0,044 | 0,045 | 0,047 | 0,049 | 0,051 | 0,054 | 0,053 |
+| Mes: referencia | 0,043 | 0,050 | 0,055 | 0,049 | 0,049 | 0,049 | 0,049 | 0,049 |
+| Mes: modelo | 0,034 | 0,035 | 0,035 | 0,037 | 0,038 | 0,040 | 0,042 | 0,042 |
+
+| Bloque y modelo | Cobertura del 80 % | Cobertura, mediana de los hogares | Anchura | Winkler |
+|---|---|---|---|---|
+| Semana: referencia | 80,0 % | 82,0 % | 0,68 | 1,01 |
+| Semana: modelo | 80,0 % | 83,2 % | 0,56 | 0,77 |
+| Mes: referencia | 80,0 % | 82,7 % | 0,58 | 0,82 |
+| Mes: modelo | 79,9 % | 83,0 % | 0,46 | 0,60 |
+
+El modelo cumple las dos condiciones de los cuantiles: menos pinball en todas las antelaciones, aunque en la semana con antelación 0 casi empatan (0,0417 frente a 0,0419), y cobertura dentro de la banda. La cobertura es optimista, porque el error con el que se construyen los intervalos sale de las mismas fechas que se evalúan.
 
 ### 2.1 Test (2012-2013)
 
-Las mismas referencias en el año de test. En negrita, la mejor de cada antelación en ese año.
+Las mismas referencias en el año de test. El modelo de semanas y meses aún no se ha ejecutado en test. En negrita, la mejor de cada antelación en ese año.
 
 **Error (% de la energía media de un bloque del hogar, mediana de los hogares)**
 
@@ -396,7 +426,7 @@ Las mismas referencias en el año de test. En negrita, la mejor de cada antelaci
 | 1.2, días 1 y 14 | `por_dia`, columnas `sesgo_mediana` y `sesgo_total` |
 | 1.2, franjas | `noche`, columna `sesgo_total` |
 | 1.4, MASE y sesgo | `por_segmento`, columnas `mase_mediana` y `sesgo_total` |
-| 2, error y sesgo | `summarize_blocks` de `src/models/energy_baselines.py`: `error_mediana` y `sesgo_total` |
+| 2, error y sesgo | `evaluate_blocks` de `src/models/energy_baselines.py`, con el modelo en `models`: `error_mediana` y `sesgo_total` |
 
    Un modelo cuantílico añade además su fila en la sección 1.6, con las tablas de `evaluate_quantile_forecast` (`src/evaluation/quantile_metrics.py`). Su pronóstico puntual, la media, va en las tablas de arriba como cualquier otro modelo.
 

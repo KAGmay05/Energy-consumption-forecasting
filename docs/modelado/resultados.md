@@ -4,7 +4,7 @@ Equipo 3 · Noviembre de 2026
 
 Este documento reúne las cifras de todos los modelos de consumo para compararlos en un solo sitio. Las reglas con las que se miden están en [decisiones.md](decisiones.md), y el análisis de cada modelo, en su cuaderno.
 
-**Las cifras son de validación (2011-2012), salvo las de las secciones 1.7 y 2.1, que son de test (2012-2013).** En test se han ejecutado las referencias y LightGBM, una sola vez ([decisiones.md](decisiones.md), sección 2).
+**Las cifras son de validación (2011-2012), salvo las de las secciones 1.7 y 2.1, que son de test (2012-2013).** En test se han ejecutado las referencias, LightGBM y el modelo de semanas y meses, una sola vez ([decisiones.md](decisiones.md), sección 2).
 
 ## En breve
 
@@ -16,6 +16,8 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **Cuantiles: la referencia cubre menos de lo nominal.** Con los cuantiles de la misma hora en los 28 días anteriores, el intervalo del 80 % cubre el 70,9 % de las horas, y la pinball media va de 0,235 el día 1 a 0,258 el día 14. Un modelo cuantílico aporta si tiene menos pinball los 14 días y su intervalo del 80 % cubre entre el 75 y el 85 % (sección 1.6).
 - **LightGBM cuantílico pasa ese umbral, con y sin CQR.** Pinball media de 0,222 el día 1 a 0,246 el día 14 sin calibrar, y de 0,223 a 0,247 con CQR. El intervalo del 80 % cubre el 77,6 y el 84,5 % (sección 1.6).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
+- **El modelo de semanas y meses baja ese umbral en 15 de 16 casos.** Error del 11,6 al 15,9 % en el mes y del 14,8 al 19,6 % en la semana a partir de 7 días de antelación. No lo baja en la semana que empieza hoy, que cubre LightGBM horario (sección 2).
+- **El modelo de semanas y meses en test: también baja el umbral en 15 de 16 casos.** Error del 11,4 al 15,1 % en el mes y del 14,5 al 18,3 % en la semana a partir de 7 días de antelación. Su intervalo del 80 % cubre el 80,2 % de las semanas y el 79,2 % de los meses. A 273 días sobrestima un 6 %, en parte por promediar dos años anteriores que consumían más (sección 2.1).
 
 ## Estado
 
@@ -29,7 +31,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | LSTM | Pendiente | Pendiente | |
 | TFT | Pendiente. El código está hecho ([tft.md](tft.md)) | Pendiente | |
 | Chronos-2 | Pendiente | Pendiente | |
-| Modelo de semanas y meses | Pendiente | Pendiente | |
+| Modelo de semanas y meses | Hecha (sección 2) | Hecho (sección 2.1) | [modelo_semanas_meses.ipynb](../../notebooks/models/modelo_semanas_meses.ipynb) |
 
 ## Cómo leer las cifras
 
@@ -346,8 +348,10 @@ Energía de bloques de 7 días (semana) y de 28 días (mes), según los días de
 |---|---|---|---|---|---|---|---|---|
 | Semana: reciente | **13,5** | **16,4** | **17,9** | **20,7** | 25,0 | 28,0 | 30,6 | 31,8 |
 | Semana: año anterior | 23,1 | 23,1 | 23,1 | 23,1 | **23,1** | **23,1** | **23,1** | **23,1** |
+| Semana: modelo | 14,1 | 14,8 | 15,4 | 16,1 | 16,8 | 17,9 | 19,5 | 19,6 |
 | Mes: reciente | **13,7** | **15,8** | **17,5** | 19,6 | 23,0 | 25,8 | 28,5 | 28,5 |
 | Mes: año anterior | 17,8 | 17,8 | 17,8 | **17,8** | **17,8** | **17,8** | **17,8** | **17,8** |
+| Mes: modelo | 11,6 | 12,1 | 12,7 | 12,8 | 14,1 | 14,7 | 15,9 | 15,4 |
 
 **Sesgo (%, todos los bloques juntos)**
 
@@ -355,12 +359,39 @@ Energía de bloques de 7 días (semana) y de 28 días (mes), según los días de
 |---|---|---|---|---|---|---|---|---|
 | Semana: reciente | −0,2 | −0,1 | −0,1 | +0,1 | +1,0 | +1,5 | +4,9 | +5,1 |
 | Semana: año anterior | +6,0 | +6,0 | +6,0 | +6,0 | +6,0 | +6,0 | +6,0 | +6,0 |
+| Semana: modelo | +2,2 | +2,5 | +2,8 | +3,3 | +4,2 | +4,8 | +5,7 | +5,7 |
 | Mes: reciente | +0,2 | +0,5 | +0,9 | +2,1 | +4,0 | +4,5 | +8,2 | +7,9 |
 | Mes: año anterior | +6,5 | +6,5 | +6,5 | +6,5 | +6,5 | +6,5 | +6,5 | +6,5 |
+| Mes: modelo | +2,9 | +3,3 | +3,7 | +4,2 | +4,8 | +5,4 | +6,3 | +6,0 |
+
+**El modelo de semanas y meses** ([semanas_meses.md](semanas_meses.md)) combina el consumo de los últimos 42 días y el de las mismas fechas del año anterior, corregidos por la época con el clima normal de 1981 a 2010 ([energy_model.py](../../src/models/energy_model.py)). Se ejecuta con `python -m src.models.energy_model`.
+
+- **Baja el umbral en 15 de los 16 casos:** entre 1,8 y 5,0 puntos en el mes y entre 1,6 y 6,3 en la semana a partir de 7 días de antelación.
+- **No lo baja en la semana que empieza hoy** (14,1 % frente a 13,5 %). Esa semana y la siguiente le corresponden a LightGBM horario, que sumado tiene un error del 12,0 y del 13,9 %, aunque con clima perfecto.
+- **Sobrestima entre un 2 y un 6 %.** A los plazos largos es el mismo sesgo del año anterior, porque en 2011-2012 se consumió menos que en 2010-2011. No se corrige a mano ([decisiones.md](decisiones.md), sección 8).
+- **La salida del invierno es lo que peor acierta:** con 28 días de antelación sobrestima entre un 8 y un 14 % en agosto y septiembre.
+
+**Cuantiles.** Pinball media de los siete cuantiles, en unidades de la energía media de un bloque del hogar (mediana de los hogares). La referencia es la que fija el umbral en cada antelación, con intervalos construidos igual.
+
+| Bloque y modelo | 0 | 7 | 14 | 28 | 56 | 91 | 182 | 273 |
+|---|---|---|---|---|---|---|---|---|
+| Semana: referencia | 0,042 | 0,051 | 0,057 | 0,066 | 0,068 | 0,068 | 0,068 | 0,068 |
+| Semana: modelo | 0,042 | 0,044 | 0,045 | 0,047 | 0,049 | 0,051 | 0,054 | 0,053 |
+| Mes: referencia | 0,043 | 0,050 | 0,055 | 0,049 | 0,049 | 0,049 | 0,049 | 0,049 |
+| Mes: modelo | 0,034 | 0,035 | 0,035 | 0,037 | 0,038 | 0,040 | 0,042 | 0,042 |
+
+| Bloque y modelo | Cobertura del 80 % | Cobertura, mediana de los hogares | Anchura | Winkler |
+|---|---|---|---|---|
+| Semana: referencia | 80,0 % | 82,0 % | 0,68 | 1,01 |
+| Semana: modelo | 80,0 % | 83,2 % | 0,56 | 0,77 |
+| Mes: referencia | 80,0 % | 82,7 % | 0,58 | 0,82 |
+| Mes: modelo | 79,9 % | 83,0 % | 0,46 | 0,60 |
+
+El modelo cumple las dos condiciones de los cuantiles: menos pinball en todas las antelaciones, aunque en la semana con antelación 0 casi empatan (0,0417 frente a 0,0419), y cobertura dentro de la banda. La cobertura es optimista, porque el error con el que se construyen los intervalos sale de las mismas fechas que se evalúan.
 
 ### 2.1 Test (2012-2013)
 
-Las mismas referencias en el año de test. En negrita, la mejor de cada antelación en ese año.
+Las referencias y el modelo de semanas y meses en el año de test. El modelo (etiqueta `months-weeks-v1` de git) se ejecutó el 20 de diciembre de 2026, una sola vez, y nada de esta sección sirve para cambiarlo. En negrita, la mejor referencia de cada antelación en ese año.
 
 **Error (% de la energía media de un bloque del hogar, mediana de los hogares)**
 
@@ -368,8 +399,10 @@ Las mismas referencias en el año de test. En negrita, la mejor de cada antelaci
 |---|---|---|---|---|---|---|---|---|
 | Semana: reciente | **13,3** | **15,9** | **17,9** | **21,8** | 27,6 | 31,5 | 29,9 | 30,5 |
 | Semana: año anterior | 21,9 | 21,9 | 21,9 | 21,9 | **21,9** | **21,9** | **21,9** | **21,9** |
+| Semana: modelo | 13,5 | 14,5 | 15,2 | 16,2 | 17,7 | 17,7 | 18,0 | 18,3 |
 | Mes: reciente | **13,9** | **16,1** | 18,0 | 21,2 | 26,3 | 30,0 | 27,1 | 26,9 |
 | Mes: año anterior | 16,3 | 16,3 | **16,3** | **16,3** | **16,3** | **16,3** | **16,3** | **16,3** |
+| Mes: modelo | 11,4 | 12,0 | 12,4 | 13,4 | 14,3 | 14,6 | 15,1 | 15,1 |
 
 **Sesgo (%, todos los bloques juntos)**
 
@@ -377,12 +410,41 @@ Las mismas referencias en el año de test. En negrita, la mejor de cada antelaci
 |---|---|---|---|---|---|---|---|---|
 | Semana: reciente | −0,1 | +0,2 | +0,5 | +1,3 | +2,2 | +2,4 | +1,7 | +2,9 |
 | Semana: año anterior | +3,1 | +3,1 | +3,1 | +3,1 | +3,1 | +3,1 | +3,1 | +3,1 |
+| Semana: modelo | +0,6 | +1,0 | +1,3 | +1,9 | +2,8 | +3,9 | +5,3 | +6,1 |
 | Mes: reciente | +0,8 | +1,3 | +1,8 | +3,4 | +5,1 | +5,4 | +4,2 | +5,4 |
 | Mes: año anterior | +2,8 | +2,8 | +2,8 | +2,8 | +2,8 | +2,8 | +2,8 | +2,8 |
+| Mes: modelo | +1,1 | +1,5 | +1,9 | +2,4 | +3,2 | +4,2 | +5,6 | +6,4 |
+
+**Las referencias:**
 
 - **En la semana no cambia cuál es la mejor**, aunque a 28 días de antelación casi empatan (21,8 % el consumo reciente y 21,9 % el año anterior).
 - **En el mes, el año anterior ya es mejor a 14 días**, cuando en validación lo era a partir de 28.
 - **El año anterior sobrestima menos que en validación:** +3,1 % en la semana y +2,8 % en el mes, frente a +6,0 % y +6,5 %.
+
+**El modelo baja el umbral en 15 de los 16 casos, como en validación:**
+
+- **Frente a la mejor referencia de test,** gana entre 1,2 y 4,1 puntos en el mes y entre 1,4 y 5,6 en la semana a partir de 7 días de antelación. Es más exigente que el umbral de validación, que en el mes a 14 días es el consumo reciente (18,0 % en test).
+- **La semana que empieza hoy sigue sin bajarlo,** aunque por menos que en validación: 13,5 % frente a 13,3 %. Esa semana le corresponde a LightGBM horario.
+- **Sobrestima más cuanto mayor es la antelación:** de +0,6 % a +6,4 %. A partir de 91 días sobrestima más que el año anterior (+3,1 % y +2,8 %).
+- **Parte de ese sesgo viene de promediar dos años anteriores.** El consumo bajó los dos años: 19,1 kWh diarios por hogar en 2010-2011, 18,0 en 2011-2012 y 17,5 en 2012-2013. En test el modelo promedia los dos años anteriores ([decisiones.md](decisiones.md), sección 8), y el más antiguo consumía más. Se hizo un diagnóstico con solo el año anterior, que no cambia el modelo y cuyo código no está en el repositorio. En él, el sesgo a 273 días baja a +4,4 % en el mes y a +4,1 % en la semana, y el error, a 14,4 % y 17,7 %. La regla se fijó antes del test y no se podía comprobar en validación, así que queda como limitación conocida. Para la batería es el lado prudente.
+
+**Cuantiles.** Pinball media de los siete cuantiles, en unidades de la energía media de un bloque del hogar (mediana de los hogares). La referencia es la que fija el umbral de validación en cada antelación, con intervalos construidos igual. Los dos construyen sus intervalos con el error relativo del año de validación, así que aquí la cobertura no es optimista: no comparte fechas con lo que se evalúa.
+
+| Bloque y modelo | 0 | 7 | 14 | 28 | 56 | 91 | 182 | 273 |
+|---|---|---|---|---|---|---|---|---|
+| Semana: referencia | 0,042 | 0,050 | 0,056 | 0,068 | 0,066 | 0,066 | 0,066 | 0,066 |
+| Semana: modelo | 0,041 | 0,043 | 0,045 | 0,048 | 0,050 | 0,052 | 0,051 | 0,051 |
+| Mes: referencia | 0,044 | 0,051 | 0,056 | 0,047 | 0,047 | 0,047 | 0,047 | 0,047 |
+| Mes: modelo | 0,033 | 0,034 | 0,035 | 0,037 | 0,040 | 0,040 | 0,040 | 0,040 |
+
+| Bloque y modelo | Cobertura del 80 % | Cobertura, mediana de los hogares | Anchura | Winkler |
+|---|---|---|---|---|
+| Semana: referencia | 79,9 % | 81,3 % | 0,67 | 0,99 |
+| Semana: modelo | 80,2 % | 83,2 % | 0,55 | 0,77 |
+| Mes: referencia | 80,1 % | 83,2 % | 0,57 | 0,80 |
+| Mes: modelo | 79,2 % | 82,5 % | 0,45 | 0,60 |
+
+El modelo cumple las dos condiciones de los cuantiles en test. Tiene menos pinball en todas las antelaciones, también en la semana con antelación 0 (0,041 frente a 0,042), y su intervalo del 80 % cubre el 80,2 % de las semanas y el 79,2 % de los meses. Además es más estrecho que el de la referencia: 0,55 frente a 0,67 en la semana y 0,45 frente a 0,57 en el mes.
 
 ## 3. Cómo añadir un modelo
 
@@ -396,7 +458,7 @@ Las mismas referencias en el año de test. En negrita, la mejor de cada antelaci
 | 1.2, días 1 y 14 | `por_dia`, columnas `sesgo_mediana` y `sesgo_total` |
 | 1.2, franjas | `noche`, columna `sesgo_total` |
 | 1.4, MASE y sesgo | `por_segmento`, columnas `mase_mediana` y `sesgo_total` |
-| 2, error y sesgo | `summarize_blocks` de `src/models/energy_baselines.py`: `error_mediana` y `sesgo_total` |
+| 2, error y sesgo | `evaluate_blocks` de `src/models/energy_baselines.py`, con el modelo en `models`: `error_mediana` y `sesgo_total` |
 
    Un modelo cuantílico añade además su fila en la sección 1.6, con las tablas de `evaluate_quantile_forecast` (`src/evaluation/quantile_metrics.py`). Su pronóstico puntual, la media, va en las tablas de arriba como cualquier otro modelo.
 

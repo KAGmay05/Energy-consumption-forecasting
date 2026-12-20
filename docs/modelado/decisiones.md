@@ -173,6 +173,17 @@ El umbral de cada antelación es el error de la mejor de las dos en validación.
 
 El año anterior sobrestima el consumo, porque en 2011-2012 se consumió algo menos que en 2010-2011. El modelo de periodos corresponde al paso 5 del Plan. A estos plazos la respuesta no son horas concretas, sino la energía esperada y su distribución, que la simulación convierte en horas de suministro por día y en probabilidad de agotamiento (G10).
 
+### Reglas del modelo de semanas y meses
+
+Se fijaron antes de ajustar la versión definitiva del modelo (`src/models/energy_model.py`), para no elegirlas a la vista de sus resultados. La única excepción es el clima normal, que se comparó en validación con el del año anterior.
+
+- **Solo se usan datos anteriores al origen, también dentro del periodo de ajuste.** Con 273 días de antelación, el bloque que empieza el 1 de julio de 2011 se pronostica desde el 1 de octubre de 2010. Usar todo el periodo de ajuste, como hace el modelo horario, sería usar consumo y clima posteriores a ese origen. La regla vale para todo lo que se calcula de cada hogar, incluida su respuesta al frío y al calor.
+- **Lo común a todos los hogares se fija con el año de validación.** Son los parámetros de la fórmula y la dispersión del error que da los intervalos. En test vienen del año de validación, que es parte de su periodo de ajuste.
+- **Clima.** El del bloque no se conoce a estos plazos, así que nunca se usa el que hizo de verdad, a diferencia del modelo horario (§1). Se usa el de las mismas fechas de años anteriores: la media de 1981 a junio de 2010, que en validación dio menos error que el clima de un solo año anterior ([semanas_meses.md](semanas_meses.md), sección 3).
+- **Dos años anteriores.** Un año anterior se usa si su bloque está entero en los datos y termina antes del origen. Si hay dos, como en test, se promedian con el mismo peso. En validación solo hay uno, así que esta regla no se puede comprobar allí.
+- **Qué hay que superar.** El umbral de arriba, en cada bloque y antelación. El sesgo se informa, pero no se corrige a mano: el +6 % del año anterior es de 2011-2012, y restarlo sería ajustar el modelo a ese año.
+- **Cuantiles.** Los siete de la §3, para la energía de cada bloque. La referencia es la que fija el umbral en cada antelación, con intervalos construidos igual que los del modelo. El modelo aporta si su pinball media es menor en cada antelación y su intervalo del 80 % cubre entre el 75 y el 85 % de los bloques, con todas las antelaciones juntas.
+
 ## 9. Respuestas a las preguntas abiertas
 
 Son las preguntas del final del EDA. Las que ya están decididas se responden en su sección: la 1 (métricas) en la §3; la 6 (periodos atípicos) en las §4, §5 y §6; la 7 (calendario) en la §6; la 8 (referencias) en la §7; los horizontes de la 9 en las §1 y §8, y la evaluación de los días de calor de la 11 en la §5.

@@ -27,6 +27,7 @@ from src.features.calendar import local_date
 
 BLOCK_DAYS = {"semana": 7, "mes": 28}
 LEADS = [0, 7, 14, 28, 56, 91, 182, 273]
+REFERENCES = ("reciente", "año_anterior")
 RECENT_DAYS = 7
 YEAR_DAYS = 364
 
@@ -70,6 +71,13 @@ def block_sums(energy, length):
     return sums
 
 
+def block_starts(days, fold, length):
+    """Posición en days del primer día de cada bloque: los que empiezan y terminan dentro del año evaluado."""
+    first = (fold.eval_first_day - days[0]).days
+    last = (fold.eval_last_day - days[0]).days - length + 1
+    return np.arange(first, last + 1)
+
+
 def block_forecasts(energy, days, fold, length, lead, target_energy=None):
     """Energía real y pronósticos de los bloques de un pliegue, para una longitud y una antelación.
 
@@ -77,9 +85,7 @@ def block_forecasts(energy, days, fold, length, lead, target_energy=None):
     energy; el valor real sale de target_energy si se pasa, que puede tener NaN en los días que no
     se evalúan. Devuelve real y un dict referencia -> pronóstico, todos con forma (hogares, bloques).
     """
-    first = (fold.eval_first_day - days[0]).days
-    last = (fold.eval_last_day - days[0]).days - length + 1
-    starts = np.arange(first, last + 1)
+    starts = block_starts(days, fold, length)
     origins = starts - lead
     if (origins - RECENT_DAYS).min() < 0 or (starts - YEAR_DAYS).min() < 0:
         raise ValueError("No hay historia suficiente antes de los bloques")
@@ -111,12 +117,32 @@ def summarize_blocks(real, predicted, block_scale):
     }
 
 
-def evaluate_blocks(panel, fold, energy_scale, leads=LEADS, column="demand_kwh"):
+def align_model(name, predicted, references):
+    """Deja el pronóstico de un modelo en los mismos bloques que las referencias.
+
+    references es el dict de block_forecasts. Los bloques que no tiene ninguna referencia pasan a NaN,
+    y si al modelo le falta alguno de los demás, da error.
+    """
+    has_reference = np.any([np.isfinite(values) for values in references.values()], axis=0)
+    if predicted.shape != has_reference.shape:
+        raise ValueError(f"{name}: forma {predicted.shape}, se esperaba {has_reference.shape}")
+    missing = int((has_reference & ~np.isfinite(predicted)).sum())
+    if missing:
+        raise ValueError(f"{name}: faltan {missing} bloques que sí tienen las referencias")
+    return np.where(has_reference, predicted, np.nan)
+
+
+def evaluate_blocks(panel, fold, energy_scale, leads=LEADS, column="demand_kwh", models=None):
     """Tabla del error de cada referencia por bloque (semana o mes) y antelación.
 
     energy_scale es la energía diaria media de cada hogar en el periodo de ajuste
     (metrics.energy_scale); la de un bloque es esa energía por su longitud. Los bloques con algún
     día de CL estimado no se evalúan, aunque esos días sí sirven como historia.
+
+    models es un dict nombre -> función(starts, lead, length) que devuelve la energía pronosticada en
+    kWh, (hogares, bloques). starts son las posiciones en los días de daily_energy en que empieza cada
+    bloque, y el modelo solo puede usar los días anteriores a starts − lead. Cada modelo es una fila
+    más del nivel referencia. El umbral (block_threshold) se calcula solo con las referencias.
     """
     energy, days = daily_energy(panel, column)
     target_energy = np.where(estimated_cl_days(panel), np.nan, energy)
@@ -124,6 +150,9 @@ def evaluate_blocks(panel, fold, energy_scale, leads=LEADS, column="demand_kwh")
     for block, length in BLOCK_DAYS.items():
         for lead in leads:
             real, forecasts = block_forecasts(energy, days, fold, length, lead, target_energy)
+            references = dict(forecasts)
+            for name, model in (models or {}).items():
+                forecasts[name] = align_model(name, model(block_starts(days, fold, length), lead, length), references)
             for reference, predicted in forecasts.items():
                 if np.isnan(predicted).all():
                     continue
@@ -135,8 +164,9 @@ def evaluate_blocks(panel, fold, energy_scale, leads=LEADS, column="demand_kwh")
 def block_threshold(blocks):
     """Umbral de semanas y meses: la referencia con menos error de cada bloque y antelación.
 
-    blocks es la tabla de evaluate_blocks.
+    blocks es la tabla de evaluate_blocks. Si tiene filas de modelos, no cuentan.
     """
+    blocks = blocks.loc[blocks.index.get_level_values("referencia").isin(REFERENCES)]
     best = blocks["error_mediana"].unstack("referencia").idxmin(axis=1)
     rows = [(block, lead, reference) for (block, lead), reference in best.items()]
     table = blocks.loc[rows, ["error_mediana", "sesgo_total"]].reset_index("referencia")

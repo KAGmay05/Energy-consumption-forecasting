@@ -2,7 +2,7 @@
 
 Proyecto de aprendizaje automático para predecir el consumo de portadores energéticos y estimar cuánto dura la autonomía energética a partir de la capacidad fotovoltaica y los datos meteorológicos.
 
-**Estado (diciembre de 2026).** Los datos están preparados y la generación FV con pvlib, validada. La simulación de la batería y la métrica de cadena están hechas. LightGBM pasa el umbral, la media de 7 días, en validación y en test. LightGBM cuantílico, calibrado con CQR, está evaluado en validación, y del TFT está el código y faltan los resultados. Lo siguiente es el Monte Carlo (paso 4 del [Plan](Plan.md#5-orden-de-implementación)), que necesita antes los escenarios del clima. Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
+**Estado (diciembre de 2026).** Los datos están preparados y la generación FV con pvlib, validada. La simulación de la batería y la métrica de cadena están hechas. LightGBM pasa el umbral, la media de 7 días, en validación y en test. LightGBM cuantílico, calibrado con CQR, está evaluado en validación, y del TFT está el código y faltan los resultados. El modelo de semanas y meses baja su umbral en 15 de 16 casos, en validación y en test. Lo siguiente es el Monte Carlo (paso 4 del [Plan](Plan.md#5-orden-de-implementación)), que necesita antes los escenarios del clima. Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
 
 - [Mapa del proyecto](#mapa-del-proyecto)
 - [Cómo preparar los datos](#cómo-preparar-los-datos)
@@ -35,6 +35,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Qué formato tienen los residuos de LightGBM y cómo se usan en el Monte Carlo | [docs/modelado/formato_residuos.md](docs/modelado/formato_residuos.md) |
 | Cómo se calcula la generación FV, su contrato y su validación | [docs/modelado/generacion.md](docs/modelado/generacion.md) |
 | Cómo se simula la batería, sus parámetros y la métrica de cadena | [docs/modelado/simulacion.md](docs/modelado/simulacion.md) |
+| Cómo se pronostica la energía de semanas y meses, y el formato de sus cuantiles | [docs/modelado/semanas_meses.md](docs/modelado/semanas_meses.md) |
 
 ### Los cuadernos, en orden de lectura
 
@@ -48,6 +49,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Modelado | [modelo_lightgbm.ipynb](notebooks/models/modelo_lightgbm.ipynb) | LightGBM frente al umbral: error por paso y por día, sesgo, segmentos e importancia de las variables con SHAP |
 | Modelado | [modelo_lightgbm_cuantiles.ipynb](notebooks/models/modelo_lightgbm_cuantiles.ipynb) | LightGBM cuantílico, con y sin CQR, frente al umbral de cuantiles, y comprobación de los residuos para el Monte Carlo |
 | Modelado | [resultados_test.ipynb](notebooks/models/resultados_test.ipynb) | Resultados en test (2012-2013): LightGBM frente al umbral y la ola de calor de enero de 2013 |
+| Modelado | [modelo_semanas_meses.ipynb](notebooks/models/modelo_semanas_meses.ipynb) | Energía de bloques de 7 y 28 días frente a su umbral: error por antelación y por época, variantes probadas e intervalos |
 | Generación | [generacion_pvlib.ipynb](notebooks/generation/generacion_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
 | Simulación | [simulacion_parametros.ipynb](notebooks/simulation/simulacion_parametros.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
 | Simulación | [simulacion_ejemplo_casas.ipynb](notebooks/simulation/simulacion_ejemplo_casas.ipynb) | Recorrido de la simulación con tres casas y cinco días de invierno: tamaños, batería hora a hora y resumen diario |
@@ -70,9 +72,10 @@ src/models/          Modelos
 src/generation/      Generación FV con pvlib, calibración y validación
 src/simulation/      Batería, simulación de referencia y métrica de cadena
 tests/               Pruebas del código
-scripts/             Descarga de ERA5 (00_download_weather.py) y validación, calibración y
-                     sensibilidad de la FV (validate_generation.py, calibration_experiment.py,
-                     sensitivity_generation.py)
+scripts/             Descarga de ERA5 (00_download_weather.py y 01_download_climatology.py), validación,
+                     calibración y sensibilidad de la FV (validate_generation.py,
+                     calibration_experiment.py, sensitivity_generation.py) y elección de la
+                     configuración de semanas y meses (energy_model_search.py)
 data/                Datos y resultados. No se suben a git
 ```
 
@@ -120,7 +123,9 @@ https://drive.google.com/file/d/1Qde4yv6pQ_0q-lKonvf8FKOLE9zpr0bd/view?usp=shari
 
 y extraer el parquet en `data/weather/era5_sydney_2010_2013.parquet`. Este archivo es una versión congelada: no conviene volver a generarlo con `scripts/00_download_weather.py`, porque Open-Meteo puede devolver valores algo distintos y la huella dejaría de coincidir.
 
-Los scripts comprueban la huella SHA-256 de cada archivo con la registrada en [MANIFEST.md](docs/data/MANIFEST.md) y se detienen si no coincide.
+**Clima normal de 1981 a 2010.** Solo hace falta para el modelo de semanas y meses. Va en `data/weather/era5_sydney_1981_2010.parquet` y se descarga con `python -m scripts.01_download_climatology`, que tarda varios minutos (ficha y huella en [MANIFEST.md](docs/data/MANIFEST.md)).
+
+Los scripts de preprocesamiento comprueban la huella SHA-256 de cada archivo con la registrada en [MANIFEST.md](docs/data/MANIFEST.md) y se detienen si no coincide.
 
 ### 3. Ejecutar el preprocesamiento
 
@@ -195,7 +200,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 |---|---|
 | `src/features/calendar.py` | Hora local y estándar, festivos de NSW, Navidad, tipo de día y estación |
 | `src/features/vacancy.py` | Marca de casa vacía, solo para evaluar |
-| `src/features/weather.py` | Clima de cada hora a partir de ERA5: temperatura, media y máxima del día, grados de frío y de calor |
+| `src/features/weather.py` | Clima de cada hora a partir de ERA5: temperatura, media y máxima del día, grados de frío y de calor. También lee el clima de 1981 a 2010 |
 | `src/features/climate_response.py` | Respuesta de cada hogar al calor y al frío en el periodo de ajuste |
 | `src/evaluation/panel.py` | Matrices hogar × hora a partir de `ausgrid_era5_joined.parquet` |
 | `src/evaluation/splits.py` | Pliegues, orígenes, horizonte y horas que se evalúan |
@@ -207,6 +212,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/evaluation/runner.py` | Prepara la evaluación de un pliegue y guarda las tablas |
 | `src/models/baselines.py` | Los cinco modelos de referencia horarios y la referencia de cuantiles |
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |
+| `src/models/energy_model.py` | Modelo de energía para semanas y meses, con cuantiles ([semanas_meses.md](docs/modelado/semanas_meses.md)) |
 | `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
 | `src/models/lightgbm_quantiles.py` | LightGBM cuantílico calibrado con CQR, y residuos para el Monte Carlo |
 | `src/models/tft_model.py` | TFT cuantílico a 14 días ([tft.md](docs/modelado/tft.md)) |
@@ -234,6 +240,14 @@ python -m src.models.lightgbm_quantiles
 ```
 
 Guarda en `data/results/` las tablas, los cuantiles sin calibrar y calibrados (`cuantiles_lightgbm_validacion.npz` y `cuantiles_lightgbm_cqr_validacion.npz`, de 1 GB cada uno; con `--salida` se guardan en otra carpeta) y los residuos para el Monte Carlo (`residuos_lightgbm_validacion.npz`, explicados en [formato_residuos.md](docs/modelado/formato_residuos.md)).
+
+El modelo de semanas y meses no pronostica horas, sino la energía de bloques de 7 y 28 días. Necesita el clima normal de 1981 a 2010 ([sección 2](#2-descargar-los-datos-originales) de los datos):
+
+```
+python -m src.models.energy_model
+```
+
+Guarda en `data/results/` las tablas (`energia_validacion_*.parquet`) y los cuantiles de cada bloque (`bloques_semana_validacion.npz` y `bloques_mes_validacion.npz`, explicados en [semanas_meses.md](docs/modelado/semanas_meses.md)).
 
 El TFT se entrena con PyTorch, y conviene usar una GPU:
 

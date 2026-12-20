@@ -2,7 +2,7 @@
 
 Equipo 3 · Diciembre de 2026
 
-**El modelo da la energía que consumirá un hogar en una semana (7 días) o un mes (28 días) que empieza hasta nueve meses después, con sus cuantiles.** En validación baja el umbral en 15 de los 16 casos: las ocho antelaciones del mes y siete de las ocho de la semana. La excepción es la semana que empieza hoy, que le corresponde al LightGBM horario. El test está pendiente.
+**El modelo da la energía que consumirá un hogar en una semana (7 días) o un mes (28 días) que empieza hasta nueve meses después, con sus cuantiles.** En validación baja el umbral en 15 de los 16 casos: las ocho antelaciones del mes y siete de las ocho de la semana. La excepción es la semana que empieza hoy, que le corresponde al LightGBM horario. En test (2012-2013) se repite lo mismo, y sus intervalos cubren lo nominal ([resultados.md](resultados.md), sección 2.1).
 
 Para usar los pronósticos en el Monte Carlo basta con la sección 4.
 
@@ -92,7 +92,8 @@ energias = np.interp(rng.random(1000), data["quantiles"], data["y_q"][:, i, j, k
 
 ## 5. Limitaciones
 
-- **Todo se ha elegido y medido con un solo año.** La cobertura de los intervalos es optimista: el error relativo sale de otros hogares, pero de las mismas fechas. Solo el test dirá si se mantiene.
+- **Todo se ha elegido y medido con un solo año.** En validación, la cobertura de los intervalos es optimista: el error relativo sale de otros hogares, pero de las mismas fechas. En test, con el error del año de validación, el intervalo del 80 % cubrió el 80,2 % de las semanas y el 79,2 % de los meses.
+- **Promediar dos años anteriores añade sesgo si el consumo baja.** En test, a 273 días, sobrestima un 6 %, frente a un 3 % del año anterior, porque el consumo bajó dos años seguidos. Usar solo el año anterior le quitaría unos 2 puntos, pero la regla se fijó antes del test y no se cambia.
 - **Sobrestima el consumo,** entre un 2 y un 6 % según la antelación. No se corrige, porque en buena parte es el descenso del consumo entre 2010-2011 y 2011-2012. Para la batería es el lado prudente.
 - **La salida del invierno.** Con 28 días de antelación sobrestima entre un 8 y un 14 % en agosto y septiembre.
 - **La cobertura varía entre hogares.** El intervalo del 80 % cubre el 80 % de los bloques en conjunto, pero en uno de cada diez hogares cubre menos del 60 %.

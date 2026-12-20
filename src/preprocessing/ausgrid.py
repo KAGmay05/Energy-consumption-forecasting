@@ -1,6 +1,6 @@
 """Preprocesamiento de los tres archivos de Ausgrid Solar Home Electricity Data.
 
-Aplica los cambios definidos en notebooks/ausgrid_exploration.ipynb, en este orden:
+Aplica los cambios definidos en notebooks/preprocessing/ausgrid_exploration.ipynb, en este orden:
 
 1. load_ausgrid_file: lee el CSV, comprueba su huella y elimina Row Quality.
 2. parse_dates: convierte la fecha de texto con el formato de cada archivo.

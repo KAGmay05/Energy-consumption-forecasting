@@ -19,6 +19,9 @@ import pandas as pd
 from src.features.calendar import local_date
 
 WEATHER_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "era5_processed.parquet"
+# ERA5 anterior a los datos de consumo, para el clima normal (scripts/01_download_climatology.py)
+CLIMATOLOGY_PATH = Path(__file__).resolve().parents[2] / "data" / "weather" / "era5_sydney_1981_2010.parquet"
+CLIMATOLOGY_END = pd.Timestamp("2010-07-01", tz="UTC")
 COLD_C = 17.0
 HOT_C = 23.0
 TEMPERATURE_HISTORY_HOURS = 168
@@ -32,6 +35,18 @@ def load_temperature(path=WEATHER_PATH):
     if not path.is_file():
         raise FileNotFoundError(f"No se encontró {path}. Ejecutar antes: python -m src.preprocessing.weather")
     return pd.read_parquet(path, columns=["temperature_2m"])["temperature_2m"]
+
+
+def load_climatology_temperature(path=CLIMATOLOGY_PATH):
+    """Temperatura horaria de ERA5 de 1981 a junio de 2010, anterior a todos los datos de consumo."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"No se encontró {path}. Descargarlo antes (docs/data/MANIFEST.md): "
+                                "python -m scripts.01_download_climatology")
+    temperature = pd.read_parquet(path, columns=["temperature_2m"])["temperature_2m"]
+    if temperature.index.max() >= CLIMATOLOGY_END:
+        raise ValueError("El clima normal no puede incluir días del periodo de los datos de consumo")
+    return temperature
 
 
 def weather_features(temperature, humidity=None):

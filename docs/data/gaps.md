@@ -139,7 +139,7 @@ No son «valores ausentes» dentro de una fila (de esos no hay ninguno en todo e
 
 ## G15 — `CL` estimado en 570 días de cliente de 2013
 
-A los clientes 68, 95, 161, 187, 248, 272, 284, 289, 293 y 294 les faltan las filas de `CL` en un bloque de 45 a 65 días seguidos, 570 días de cliente en total, entre el 26 de enero y el 31 de marzo de 2013. Esos días sí tienen `GC` y `GG`. Los diez bloques terminan el mismo día, lo que apunta a un fallo del registro y no a que los hogares apagaran la carga (`notebooks/ausgrid_exploration.ipynb`).
+A los clientes 68, 95, 161, 187, 248, 272, 284, 289, 293 y 294 les faltan las filas de `CL` en un bloque de 45 a 65 días seguidos, 570 días de cliente en total, entre el 26 de enero y el 31 de marzo de 2013. Esos días sí tienen `GC` y `GG`. Los diez bloques terminan el mismo día, lo que apunta a un fallo del registro y no a que los hogares apagaran la carga (`notebooks/preprocessing/ausgrid_exploration.ipynb`).
 
 **Cómo se trata.** `ausgrid.py` copia el `CL` del mismo cliente en la misma fecha y la misma media hora del año anterior, y marca esas 13.680 horas con `cl_estimated`. Es la única energía imputada del conjunto. Esas horas sirven como historia, pero no como valor real al medir el error ([decisiones.md](../modelado/decisiones.md), sección 4).
 

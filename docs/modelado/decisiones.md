@@ -2,7 +2,7 @@
 
 Equipo 3 · Noviembre de 2026
 
-Este documento fija cómo se evalúan los modelos de consumo y responde a las preguntas abiertas que deja el análisis exploratorio, `notebooks/forecasting_eda.ipynb` (EDA). Las limitaciones de los datos (G1 a G17) están en `docs/data/gaps.md`.
+Este documento fija cómo se evalúan los modelos de consumo y responde a las preguntas abiertas que deja el análisis exploratorio, `notebooks/models/forecasting_eda.ipynb` (EDA). Las limitaciones de los datos (G1 a G17) están en `docs/data/gaps.md`.
 
 Unas decisiones se toman ya porque las necesitan los modelos de referencia. Otras solo afectan a LightGBM: las preguntas 2, 3, 4, 5, 10 y 11 se han confirmado o cambiado con la primera versión de LightGBM en el pliegue de validación. La §9 indica cuáles son y las cifras están en [resultados.md](resultados.md), sección 1.5.
 
@@ -14,7 +14,7 @@ Unas decisiones se toman ya porque las necesitan los modelos de referencia. Otra
 - **Paso *h*.** Horas reales desde el origen: *h* = 1 es la hora de 00:00 a 01:00 del día *d0*.
 - **Día de horizonte *k*.** Fecha local de la hora pronosticada menos *d0*, más 1. Va de 1 a 14, y es la unidad en que se dará la respuesta final (horas de suministro por día).
 
-El modelo horario cubre estos 14 días. Las preguntas a semanas y meses se responden con la energía de periodos de 7 y 28 días, con un modelo aparte y su propio umbral (§8). Las referencias apoyan el corte en los 14 días: a esa distancia, el consumo de la última semana todavía da menos error que la climatología (`notebooks/baselines.ipynb`, sección 1).
+El modelo horario cubre estos 14 días. Las preguntas a semanas y meses se responden con la energía de periodos de 7 y 28 días, con un modelo aparte y su propio umbral (§8). Las referencias apoyan el corte en los 14 días: a esa distancia, el consumo de la última semana todavía da menos error que la climatología (`notebooks/models/baselines.ipynb`, sección 1).
 
 ## 2. Pliegues
 
@@ -26,7 +26,7 @@ El modelo horario cubre estos 14 días. Las preguntas a semanas y meses se respo
 - El último origen de cada pliegue es el último cuyos 14 días caen dentro del año. Ningún horizonte cruza de un año al siguiente.
 - Todo lo que se ajusta, como la escala del MASE, la climatología de referencia o un modelo entrenado, se calcula solo con el periodo de ajuste del pliegue. En validación ese periodo es un año y en test son dos, así que en test la climatología y los modelos entrenados disponen de más datos.
 - Las variables y los hiperparámetros se eligen **solo** con el pliegue de validación.
-- El test se ejecuta **una sola vez por modelo**, cuando su configuración ya está fijada con validación. Las referencias se ejecutan en test a la vez que el primer LightGBM.
+- El test se ejecuta **una sola vez por modelo**, cuando su configuración ya está fijada con validación. Las referencias se ejecutan en test a la vez que el primer LightGBM. Ya se han ejecutado las dos cosas, el 13 de diciembre de 2026, con LightGBM en la versión de la etiqueta `lightgbm-v1` de git ([resultados.md](resultados.md), secciones 1.7 y 2.1).
 - Los modelos entrenados se entrenan una vez por pliegue con todo su periodo de ajuste. Si una parte del periodo se reserva para elegir hiperparámetros, como la parada temprana de LightGBM, el modelo se reentrena después con el periodo entero: con un solo año de ajuste, el final del periodo es la transición de estación que precede al año evaluado. Si conviene reentrenarlos durante el año, por ejemplo cada mes con ventana creciente, queda por decidir.
 - En los cambios de horario, el retardo de 24 horas cae una hora antes o después en el reloj. Afecta a pocos orígenes de cada pliegue, los que tienen un cambio de horario en su horizonte o en la semana anterior, y se acepta porque el efecto es despreciable (EDA, introducción de la sección 4).
 
@@ -82,6 +82,8 @@ LightGBM con CQR, el TFT y Chronos-2 dan cuantiles además del pronóstico puntu
 - **El pronóstico puntual es la media.** El `y_pred` que se compara con el umbral es la media, no la mediana (el cuantil 0,5). El consumo es asimétrico y la mediana lo subestima: la mediana de 7 días subestima el consumo un 11,8 % en total ([resultados.md](resultados.md), sección 1.2; pregunta 3, §9), muy fuera de los ±2 %. Un modelo cuantílico da su media aparte, con un modelo puntual entrenado con L2, como LightGBM, o estimándola a partir de sus cuantiles. En ese caso no vale el promedio simple de los siete, porque no están igual de espaciados ni cubren las colas por debajo de 0,05 y por encima de 0,95. La media se evalúa con `evaluate_forecast`, como cualquier `y_pred`.
 - **Calibración con CQR.** La corrección del CQR se ajusta, así que sale del periodo de ajuste (§2) y nunca del año evaluado. Los orígenes de días consecutivos comparten 13 días de horizonte: calibrar con los primeros orígenes del año usaría el consumo real de horas que después se evalúan. Se calibra con los últimos 42 orígenes del periodo de ajuste cuyo horizonte cae entero dentro de él, que en los dos pliegues son los del 7 de mayo al 17 de junio. Se pronostican con el modelo entrenado solo con los orígenes cuyo horizonte acaba antes del 7 de mayo, para que ninguna hora sirva a la vez para entrenar y para calibrar. Son los mismos orígenes que LightGBM reserva para la parada temprana. Si después el modelo se reentrena con el periodo entero, se le aplican las mismas correcciones. Todos los modelos usan `cqr.py`, con una corrección por intervalo y día de horizonte en unidades de la escala del MASE del hogar, para que la comparación sea entre modelos y no entre calibraciones. Como esos orígenes son de mayo y junio, si la cobertura cambia con la estación, se verá en su segmento.
 
+Los residuos de LightGBM que usa el Monte Carlo tienen su propio formato, en [formato_residuos.md](formato_residuos.md).
+
 Las métricas están en `quantile_metrics.py`. Se calculan en cada hogar y se resumen con la mediana entre hogares, como las de esta sección, y se desglosan igual, salvo por paso: por día de horizonte, hora local, franja y segmento.
 
 | Métrica | Definición | Mejor si |
@@ -91,12 +93,21 @@ Las métricas están en `quantile_metrics.py`. Se calculan en cada hogar y se re
 | Anchura | Cuantil superior menos inferior, en kWh y en unidades de la escala del MASE | Es menor, a igual cobertura |
 | Winkler | Anchura + (2/α) × lo que el real se sale del intervalo, con α = 1 − la cobertura nominal | Es menor. Junta cobertura y anchura |
 
-Todavía no hay una referencia cuantílica ni un umbral para estos modelos. Se añadirán a esta sección.
+#### El umbral de los pronósticos cuantílicos
+
+La referencia son los **cuantiles de 28 días**: los siete cuantiles de la misma hora en los 28 días anteriores al origen (§7). Las cifras están en [resultados.md](resultados.md) (sección 1.6). Las calcula `python -m src.models.baselines`, que las guarda en `data/results/umbral_validacion_cuantiles_pinball.parquet` y `umbral_validacion_cuantiles_cobertura.parquet`. Un modelo cuantílico aporta si cumple las dos condiciones:
+
+- **Pinball.** En cada día *k*, su pinball media de los siete cuantiles (la fila «media», mediana de los hogares) es menor que la de la referencia: de 0,235 el día 1 a 0,258 el día 14.
+- **Cobertura.** Su intervalo del 80 % cubre entre el 75 y el 85 % de las horas, con todas las horas de los 14 días juntas.
+
+Además, su pronóstico puntual, la media, tiene que pasar el umbral de las referencias, como cualquier otro modelo.
+
+La pinball se exige día a día, como el MASE, porque mide a la vez el centro y la anchura, y es la cifra que ordena los modelos. La cobertura se mide con todas las horas juntas, porque la cobertura nominal se refiere a todas las horas y la de un solo hogar varía mucho. La de cada día y cada hogar se da como información: con CQR por día de horizonte, un modelo calibrado debería cumplir la banda también día a día. La banda de ±5 puntos es una convención, como los ±2 % del sesgo. La referencia no la cumple (70,9 %): con 28 valores, sus intervalos son estrechos de por sí (resultados.md, sección 1.6). Por eso la cobertura se compara con una banda fija y no con la de la referencia.
 
 ## 4. Qué horas se evalúan
 
 - **Hueco del hogar 2.** Le faltan los días del 12 de octubre al 31 de diciembre de 2012 (G14). Un par hogar-origen se evalúa solo si los 28 días anteriores al origen y los 14 del horizonte están completos. Veintiocho días es la historia más larga que se prevé usar (la normalización de la pregunta 5, §9), así que todos los modelos se evalúan sobre las mismas horas. Quedan fuera 122 orígenes del hogar 2 en test, del 29 de septiembre de 2012 al 28 de enero de 2013. En validación no se excluye nada.
-- **`CL` estimado.** Hay 570 días completos (13.680 horas) de 10 hogares, entre el 26 de enero y el 31 de marzo de 2013, en los que el `CL` se copió del año anterior (G15). Esas horas no se usan como valor real al medir el error, ni sus días en el error de energía diaria. Sí se pueden usar como historia para pronosticar, como indica `notebooks/final_dataset.ipynb`.
+- **`CL` estimado.** Hay 570 días completos (13.680 horas) de 10 hogares, entre el 26 de enero y el 31 de marzo de 2013, en los que el `CL` se copió del año anterior (G15). Esas horas no se usan como valor real al medir el error, ni sus días en el error de energía diaria. Sí se pueden usar como historia para pronosticar, como indica `notebooks/preprocessing/final_dataset.ipynb`.
 - **Casas vacías.** Se evalúan como cualquier otro día: un sistema real también tendrá periodos de casa vacía. Se informan además como segmento (§5). Tampoco se quita el hogar 146, el caso extremo de cambio de nivel (EDA 2.6).
 
 ## 5. Segmentos
@@ -141,6 +152,8 @@ Las referencias no se entrenan: cada pronóstico sale del consumo anterior al or
 
 Todas predicen `demand_kwh`. Las referencias para semanas y meses están en la §8.
 
+La referencia de los modelos cuantílicos, **cuantiles de 28 días**, da los siete cuantiles de `QUANTILES` de la misma hora en los 28 días anteriores al origen, con interpolación lineal. Igual que la media de 7 días, repite los mismos valores en los 14 días de horizonte. Fija el umbral de los pronósticos cuantílicos (§3).
+
 ## 8. Semanas y meses
 
 A partir de unas dos semanas, el pronóstico deja de referirse a horas concretas y pasa a describir la energía de un periodo (estado del arte, sección 3.6). Para semanas y meses se pronostica la energía de un **bloque** de días seguidos:
@@ -160,6 +173,17 @@ El umbral de cada antelación es el error de la mejor de las dos en validación.
 
 El año anterior sobrestima el consumo, porque en 2011-2012 se consumió algo menos que en 2010-2011. El modelo de periodos corresponde al paso 5 del Plan. A estos plazos la respuesta no son horas concretas, sino la energía esperada y su distribución, que la simulación convierte en horas de suministro por día y en probabilidad de agotamiento (G10).
 
+### Reglas del modelo de semanas y meses
+
+Se fijaron antes de ajustar la versión definitiva del modelo (`src/models/energy_model.py`), para no elegirlas a la vista de sus resultados. La única excepción es el clima normal, que se comparó en validación con el del año anterior.
+
+- **Solo se usan datos anteriores al origen, también dentro del periodo de ajuste.** Con 273 días de antelación, el bloque que empieza el 1 de julio de 2011 se pronostica desde el 1 de octubre de 2010. Usar todo el periodo de ajuste, como hace el modelo horario, sería usar consumo y clima posteriores a ese origen. La regla vale para todo lo que se calcula de cada hogar, incluida su respuesta al frío y al calor.
+- **Lo común a todos los hogares se fija con el año de validación.** Son los parámetros de la fórmula y la dispersión del error que da los intervalos. En test vienen del año de validación, que es parte de su periodo de ajuste.
+- **Clima.** El del bloque no se conoce a estos plazos, así que nunca se usa el que hizo de verdad, a diferencia del modelo horario (§1). Se usa el de las mismas fechas de años anteriores: la media de 1981 a junio de 2010, que en validación dio menos error que el clima de un solo año anterior ([semanas_meses.md](semanas_meses.md), sección 3).
+- **Dos años anteriores.** Un año anterior se usa si su bloque está entero en los datos y termina antes del origen. Si hay dos, como en test, se promedian con el mismo peso. En validación solo hay uno, así que esta regla no se puede comprobar allí.
+- **Qué hay que superar.** El umbral de arriba, en cada bloque y antelación. El sesgo se informa, pero no se corrige a mano: el +6 % del año anterior es de 2011-2012, y restarlo sería ajustar el modelo a ese año.
+- **Cuantiles.** Los siete de la §3, para la energía de cada bloque. La referencia es la que fija el umbral en cada antelación, con intervalos construidos igual que los del modelo. El modelo aporta si su pinball media es menor en cada antelación y su intervalo del 80 % cubre entre el 75 y el 85 % de los bloques, con todas las antelaciones juntas.
+
 ## 9. Respuestas a las preguntas abiertas
 
 Son las preguntas del final del EDA. Las que ya están decididas se responden en su sección: la 1 (métricas) en la §3; la 6 (periodos atípicos) en las §4, §5 y §6; la 7 (calendario) en la §6; la 8 (referencias) en la §7; los horizontes de la 9 en las §1 y §8, y la evaluación de los días de calor de la 11 en la §5.
@@ -174,4 +198,4 @@ Las demás solo afectan a LightGBM y se decidieron con la primera versión de Li
 | 5 | Diferencias entre hogares | Las referencias son por hogar. LightGBM es un modelo global para los 300 hogares, con el objetivo dividido por la media del hogar en los 28 días anteriores al origen. Recibe además **el identificador del hogar como variable categórica y su respuesta al calor y al frío en el periodo de ajuste**: el consumo de los días con máxima de 28 °C o más, y el de los días con media de 13 °C o menos, frente al de los días templados. Sin ellas, el modelo aplicaba a todos los hogares la subida del aire acondicionado: con calor sobrestimaba al 79 % de ellos. El identificador solo sirve para los hogares del entrenamiento; la respuesta al clima se calcula para cualquier hogar con historia, así que un hogar nuevo usa el modelo sin identificador, que pierde 0,01 de MASE ([resultados.md](resultados.md), sección 1.5) |
 | 9 | Retardos | Para LightGBM, la misma hora de cada uno de los 7 días anteriores al origen, su media, la semana anterior repetida hora a hora a lo largo del horizonte y el consumo medio de las últimas 24 y 168 horas, todo dividido por la escala de la pregunta 5. Con el origen a medianoche, las últimas horas antes del origen solo sirven para el principio del horizonte, y la información está sobre todo en la misma hora de los días anteriores (EDA 4.1) |
 | 10 | Variables meteorológicas | Temperatura de la hora, media y máxima del día, y grados por debajo de 17 °C y por encima de 23 °C (EDA 5.1). Además, **la temperatura media de las 168 horas anteriores al origen y su diferencia con la media del día pronosticado, en lugar de la estación**. Con un solo año de ajuste, la estación hace que el modelo repita la evolución del nivel de ese año: con ella, LightGBM sobrestima un 1,9 % en invierno y subestima un 1,8 % en verano; sin ella y con la temperatura previa, +0,6 % y +0,8 %, con el mismo MASE. Como el objetivo es el consumo relativo al de las semanas anteriores, lo que explica su cambio es si hará más frío o más calor que esa semana, no la estación. La humedad, que no aporta en Sídney (EDA 5.5), se probó como variante y queda fuera: la humedad de la hora y la media del día empeoran un poco el MASE (0,790 frente a 0,781 el día 1) |
-| 11 | Días de calor | Se evalúan como segmento aparte (§5). Con la respuesta de cada hogar al calor (pregunta 5), LightGBM baja su MASE esos días de 0,93 a 0,88, por encima de la media de 7 días (0,82). Se acepta para la primera versión: en la energía diaria empatan (21,5 % frente a 21,6 %) y su sesgo es de +2,5 % frente a −14,9 %. La diferencia de MASE viene de la asimetría del consumo con calor (la mayoría de los hogares apenas cambia y unos pocos se disparan), que castiga en error absoluto horario a un modelo que acierta la media; L1, que predice la mediana, tiene esos días un MASE de 0,77 y subestima un 19 %. Las temperaturas por encima de las de entrenamiento no tienen tratamiento especial: ningún día de validación supera la máxima del ajuste (40,6 °C), así que no se puede medir. Por encima de ella los árboles repiten el valor de la hoja más alta y probablemente se quedarían cortos; en los días de 35 a 40,6 °C, LightGBM sobrestima un 5,2 % y la media de 7 días subestima un 24,9 %. El test, que incluye la ola de calor de enero de 2013, lo dirá |
+| 11 | Días de calor | Se evalúan como segmento aparte (§5). Con la respuesta de cada hogar al calor (pregunta 5), LightGBM baja su MASE esos días de 0,93 a 0,88, por encima de la media de 7 días (0,82). Se acepta para la primera versión: en la energía diaria empatan (21,5 % frente a 21,6 %) y su sesgo es de +2,5 % frente a −14,9 %. La diferencia de MASE viene de la asimetría del consumo con calor (la mayoría de los hogares apenas cambia y unos pocos se disparan), que castiga en error absoluto horario a un modelo que acierta la media; L1, que predice la mediana, tiene esos días un MASE de 0,77 y subestima un 19 %. Las temperaturas por encima de las de entrenamiento no tienen tratamiento especial: ningún día de validación supera la máxima del ajuste (40,6 °C), así que no se puede medir. Por encima de ella los árboles repiten el valor de la hoja más alta, así que se esperaba que se quedaran cortos; en los días de 35 a 40,6 °C, LightGBM sobrestima un 5,2 % y la media de 7 días subestima un 24,9 %. **En test ocurre lo contrario:** en los dos días que la superan (8 y 18 de enero de 2013, con 41,2 y 44,8 °C), LightGBM sobrestima un 11,8 % y la media de 7 días subestima un 42,7 %. El modelo no distingue el calor por encima de 40,6 °C, pero la respuesta que aprendió entre 38 y 40,6 °C, con solo dos días del ajuste, resulta demasiado alta. No se cambia el modelo, porque son dos días y el test no se usa para elegir (§2): queda como limitación conocida ([resultados.md](resultados.md), sección 1.7) |

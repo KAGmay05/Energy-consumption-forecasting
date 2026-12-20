@@ -2,7 +2,9 @@
 
 **La primera versión de LightGBM supera el umbral los 14 días del horizonte.** En el pliegue de validación, su MASE va de 0,781 el día 1 a 0,855 el día 14, frente a 0,814 y 0,902 de la media de 7 días. El error de la energía diaria baja del 18,4 al 16,8 % el día 1 y del 22,8 al 20,5 % el día 14, con un sesgo mediano entre −0,4 % y +0,2 %. En los días de calor empata en error de la energía diaria y casi no tiene sesgo, mientras que la referencia subestima un 15 %; solo pierde en MASE horario, por la asimetría del consumo esos días (sección 5).
 
-Este documento reúne el trabajo de la tarea "LightGBM": qué se construyó, cómo se llegó a esta versión y qué resultados da. Las reglas de evaluación están en [decisiones.md](decisiones.md), las cifras de todos los modelos en [resultados.md](resultados.md) (sección 1.5 para LightGBM) y el análisis con gráficos en [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb). **Todas las cifras son de validación (2011-2012).** El test no se ha ejecutado.
+**En test (2012-2013) también lo supera los 14 días:** MASE de 0,772 a 0,823, frente a 0,809 y 0,883 de la media de 7 días, error de la energía diaria del 16,7 al 20,0 % y sesgo mediano entre +0,1 % y +0,5 %.
+
+Este documento reúne el trabajo de la tarea "LightGBM": qué se construyó, cómo se llegó a esta versión y qué resultados da. Las reglas de evaluación están en [decisiones.md](decisiones.md), las cifras de todos los modelos en [resultados.md](resultados.md) (sección 1.5 para LightGBM) y el análisis con gráficos en [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb). **Las cifras son de validación (2011-2012), salvo las que se indican como de test.** El test se ejecutó una sola vez, el 13 de diciembre de 2026, con la versión de la etiqueta `lightgbm-v1` de git. Sus cifras están en [resultados.md](resultados.md), sección 1.7, y su análisis, en [resultados_test.ipynb](../../notebooks/models/resultados_test.ipynb).
 
 ## 1. Resumen
 
@@ -25,7 +27,7 @@ Este documento reúne el trabajo de la tarea "LightGBM": qué se construyó, có
 
 ## 2. El encargo y el planteamiento
 
-La segunda parte, después de que estén las métricas de cuantiles, será LightGBM con pérdida cuantílica, calibrado con CQR y guardando los residuos para el Monte Carlo.
+La segunda parte, LightGBM con pérdida cuantílica, calibrado con CQR y con los residuos para el Monte Carlo, está en [resultados.md](resultados.md), sección 1.6, y en [modelo_lightgbm_cuantiles.ipynb](../../notebooks/models/modelo_lightgbm_cuantiles.ipynb).
 
 El planteamiento es el común a todos los modelos de consumo ([decisiones.md](decisiones.md), secciones 1 a 4):
 
@@ -178,7 +180,9 @@ La causa está en la métrica. Con calor, el consumo de cada hora es muy asimét
 
 **Las horas del `CL`.** En los 128 hogares con `CL` se toman como sus horas las del día en que su `CL` medio del periodo de ajuste es al menos el 25 % de su consumo medio. En esas horas LightGBM subestima un 3,1 % y en las demás sobrestima un 2,2 % (sesgo mediano), mientras que la media de 7 días queda cerca de 0 en las dos. Aun así tiene menos MASE en ellas (1,24 frente a 1,26), y en la energía del día los dos errores se compensan. Es la condición que la pregunta 4 ponía para probar `GC` y `CL` por separado: se probó y no lo corrige (−3,6 %), así que queda como limitación conocida.
 
-**Temperaturas por encima de las del entrenamiento.** Ningún día de validación supera la máxima del periodo de ajuste (40,6 °C), así que no se puede medir. En los días de 35 a 40,6 °C, los más calurosos que hay, LightGBM sobrestima un 5,2 % y la media de 7 días subestima un 24,9 % (sesgo total), con MASE de 1,00 y 0,85. Por encima de 40,6 °C un árbol no extrapola: repite la respuesta de la hoja más alta, así que con más calor el pronóstico probablemente se quedaría corto. En el año de test sí habrá días así (la ola de calor de enero de 2013), y se verá entonces. La primera versión no les da tratamiento especial.
+**Temperaturas por encima de las del entrenamiento.** Ningún día de validación supera la máxima del periodo de ajuste (40,6 °C), así que no se puede medir. En los días de 35 a 40,6 °C, los más calurosos que hay, LightGBM sobrestima un 5,2 % y la media de 7 días subestima un 24,9 % (sesgo total), con MASE de 1,00 y 0,85. Por encima de 40,6 °C un árbol no extrapola: repite la respuesta de la hoja más alta, así que se esperaba que con más calor el pronóstico se quedara corto. La primera versión no les da tratamiento especial.
+
+**En test ocurre lo contrario.** Los dos días que superan los 40,6 °C, el 8 y el 18 de enero de 2013 (41,2 y 44,8 °C), LightGBM sobrestima un 11,8 % y la media de 7 días subestima un 42,7 %. El modelo no distingue el calor por encima de 40,6 °C, como se esperaba, pero la respuesta que aprendió entre 38 y 40,6 °C, con solo dos días del ajuste, resulta demasiado alta, sobre todo por la mañana. Queda como limitación conocida: son dos días y el test no se usa para cambiar el modelo.
 
 ## 6. Qué usa el modelo
 
@@ -194,7 +198,7 @@ La causa está en la métrica. Con calor, el consumo de cada hora es muy asimét
 
 El modelo parte de la media de 7 días y la corrige. No necesita saber a qué distancia está la hora porque toda la historia es relativa al origen.
 
-**Comprobación de plausibilidad con SHAP** (60.000 horas de 40 orígenes de validación, en [modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb), sección 4.2):
+**Comprobación de plausibilidad con SHAP** (60.000 horas de 40 orígenes de validación, en [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb), sección 4.2):
 
 - **Calor.** Por encima de 23 °C, el calor sube el consumo previsto, y mucho más en los hogares con más respuesta al calor en 2010-2011. Con 18 grados por encima, sube 0,27 veces la escala del hogar en el cuartil más sensible y 0,10 en el menos sensible.
 - **Cambio de temperatura.** Un día más frío que la semana anterior sube el consumo, por la calefacción. Uno entre 3 y 7 °C más templado lo baja, y uno mucho más caluroso vuelve a subirlo, por el aire acondicionado.
@@ -212,7 +216,7 @@ Están en [decisiones.md](decisiones.md), sección 9, con su justificación.
 | 4. Carga controlada | Se predice `demand_kwh`; el modelo recibe además el `CL` del último día y su media de 7 días. Predecir `GC` y `CL` por separado empeora |
 | 5. Diferencias entre hogares | Modelo global normalizado por la media de 28 días, con el identificador del hogar y su respuesta al calor y al frío |
 | 10. Variables meteorológicas | Las de la hora y el día pronosticados, más la temperatura de los 7 días anteriores y su diferencia, en lugar de la estación. Sin humedad, que empeora |
-| 11. Días de calor | Se aceptan: empatan en energía diaria con mucho menos sesgo, y la diferencia de MASE horario viene de la asimetría del consumo, no del modelo. Las temperaturas fuera de rango no tienen tratamiento especial: en validación no hay ninguna |
+| 11. Días de calor | Se aceptan: empatan en energía diaria con mucho menos sesgo, y la diferencia de MASE horario viene de la asimetría del consumo, no del modelo. Las temperaturas fuera de rango no tienen tratamiento especial: en validación no hay ninguna, y en los dos días de test que las tienen el modelo sobrestima un 11,8 % |
 
 También se añadió una regla general: si una parte del periodo de ajuste se reserva para elegir hiperparámetros, el modelo se reentrena después con el periodo entero.
 
@@ -226,7 +230,7 @@ Todo está en la rama `feat/lightgbm`:
 | [src/features/weather.py](../../src/features/weather.py) | Variables de clima de cada hora, comunes a los modelos que usan ERA5 |
 | [src/features/climate_response.py](../../src/features/climate_response.py) | Respuesta de cada hogar al calor y al frío (umbral y pendientes) |
 | [tests/test_lightgbm_model.py](../../tests/test_lightgbm_model.py) | 19 pruebas con datos sintéticos, entre ellas que ninguna variable lee consumo posterior al origen |
-| [notebooks/modelo_lightgbm.ipynb](../../notebooks/modelo_lightgbm.ipynb) | Análisis con gráficos: error por paso y día, sesgo, segmentos, importancia y SHAP |
+| [notebooks/models/modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb) | Análisis con gráficos: error por paso y día, sesgo, segmentos, importancia y SHAP |
 | [resultados.md](resultados.md) y [decisiones.md](decisiones.md) | Cifras en las tablas comunes y decisiones de la sección 9 |
 | `requirements.txt` | Añade `lightgbm` |
 

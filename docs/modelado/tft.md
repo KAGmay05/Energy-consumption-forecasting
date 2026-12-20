@@ -90,11 +90,11 @@ pip install -r requirements.txt
 python -m pytest tests/test_quantile_metrics.py tests/test_tft_model.py     # la prueba de humo necesita torch
 python -m src.models.tft_model --dry-run                                    # prepara las ventanas, sin entrenar
 python -m src.models.tft_model                                              # entrena, calibra y evalúa en validación
-python -m src.evaluation.comparar_cuantiles ...                             # cuando exista el .npz de cmazorra
+python -m src.evaluation.comparar_cuantiles ...                             # compara con LightGBM (sección 4)
 ```
 
 `--dry-run` comprueba los datos y las ventanas en segundos. Las opciones de `Config` son parámetros (`--max-epochs 3`, `--windows-per-customer 20`, `--accelerator cpu`...). En CPU conviene empezar con `--max-epochs 1 --windows-per-customer 10` para ver cuánto tarda.
 
 ## 6. Resultados
 
-Pendientes. Se rellenan en [resultados.md](resultados.md) con la tabla de `comparar_cuantiles.py`.
+En validación están hechos, con y sin CQR. El resumen y la comparación con el umbral están en [resultados.md](resultados.md) (sección 1.6). El detalle frente a LightGBM, por día de horizonte y por segmento, está en [resultados_tft_vs_lightgbm.md](resultados_tft_vs_lightgbm.md). En test están pendientes.

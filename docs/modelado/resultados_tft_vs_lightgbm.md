@@ -1,6 +1,8 @@
-## Comparación de cuantiles: TFT frente a LightGBM (pliegue de validación)
+# Comparación de cuantiles: TFT frente a LightGBM (pliegue de validación)
 
-### Qué se compara
+Equipo 3 · Diciembre de 2026
+
+## Qué se compara
 
 Se comparan `tft` (TFT cuantílico) y `lightgbm` (LightGBM cuantílico), cada uno sin calibrar y calibrado con CQR (`tft_cqr` y `lightgbm_cqr`). Los datos son el año de validación (julio de 2011 a junio de 2012), con 300 hogares, orígenes diarios a las 00:00 locales y un horizonte de 14 días (337 horas). Los intervalos son el de 90 % (cuantiles 0,05 a 0,95), el de 80 % (0,10 a 0,90) y el de 50 % (0,25 a 0,75).
 
@@ -8,7 +10,7 @@ La calibración CQR es igual en los dos modelos. Se hace con los últimos 42 or�
 
 Las métricas son cuatro. La cobertura es el porcentaje de horas reales que caen dentro del intervalo, y lo ideal es el valor nominal. La anchura es el ancho medio del intervalo, y a igual cobertura es mejor tener menos. El Winkler es la anchura más una penalización proporcional a cuánto se sale el valor real, y menos es mejor. El pinball es el error de todos los cuantiles a la vez, y menos es mejor. La anchura, el Winkler y el pinball van en unidades de la escala del hogar (la media de sus 672 horas anteriores) y se resumen con la mediana entre hogares.
 
-### Resultado global
+## Resultado global
 
 | Modelo | Intervalo | Cobertura (%) | Error de cobertura | Anchura | Winkler | Pinball |
 |---|---|---|---|---|---|---|
@@ -33,7 +35,7 @@ En anchura, el TFT+CQR es algo más estrecho (3,474 frente a 3,572 en el 90 %). 
 
 El CQR corrige la cobertura en los dos modelos y deja el Winkler casi igual. En el 90 % pasa de 5,107 a 5,129 en el TFT y de 5,014 a 5,059 en LightGBM.
 
-### Por día de horizonte
+## Por día de horizonte
 
 Comparación de los modelos calibrados (los dos con CQR).
 
@@ -50,7 +52,7 @@ LightGBM+CQR tiene menor Winkler casi todos los días, en el 90 % y en el 50 %. 
 
 La cobertura del TFT sin calibrar en el 90 % es 90,0 % el día 1 y 87,9 % el día 14. La de LightGBM sin calibrar es 89,1 % y 87,1 %. Los dos pierden cobertura con el horizonte. Con CQR, la cobertura del 90 % sube con el horizonte: de 91,1 a 92,5 % en el TFT y de 92,6 a 93,8 % en LightGBM.
 
-### Por segmento
+## Por segmento
 
 Modelos calibrados (los dos con CQR). La diferencia es el Winkler del TFT frente al de LightGBM en el intervalo del 90 %.
 
@@ -77,7 +79,7 @@ La casa vacía es el único segmento donde el TFT queda claramente corto. Con CQ
 
 En invierno y festivos el TFT queda más cerca del valor nominal (90,7 % en invierno y 91,0 % en festivos, frente a 92,5 % y 91,9 %), aunque LightGBM sigue teniendo mejor Winkler. En el resto de segmentos la diferencia de Winkler es de 0,6 % a 3,3 %.
 
-### Pronóstico puntual del TFT
+## Pronóstico puntual del TFT
 
 Para obtener un valor único se usa la **media** del pronóstico, calculada a partir de los cuantiles (trapecios entre cuantiles, cola izquierda uniforme y cola derecha exponencial), no la mediana.
 
@@ -89,7 +91,7 @@ Para obtener un valor único se usa la **media** del pronóstico, calculada a pa
 
 La mediana tiene un sesgo de −16 % a −17 % porque la demanda es asimétrica, con una cola derecha larga. No se debe usar como pronóstico puntual de energía. La media sí supera el umbral de la media de los últimos 7 días (MASE 0,814 a 0,902 y error de energía 18,4 % a 22,8 %) en error de energía todos los días. En MASE solo la supera en la segunda parte del horizonte (comprobar día a día con `tft_cqr_validacion_media_por_dia.parquet` antes de citar un día concreto).
 
-### Conclusiones
+## Conclusiones
 
 LightGBM+CQR da intervalos de mejor calidad que TFT+CQR: pinball un 3 % menor y Winkler menor casi todos los días y en casi todos los segmentos. La ventaja es pequeña (de 1 % a 4 %) y se reduce con el horizonte.
 

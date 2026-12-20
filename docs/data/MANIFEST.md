@@ -5,7 +5,7 @@ Todos los conjuntos de datos usados en la tarea 1. Hay dos fuentes: Ausgrid (des
 ## Dónde están los datos
 
 - CSV de Ausgrid: `data/raw/` (excluida de git con `.gitignore`). Copia compartida: `https://drive.google.com/file/d/1uF5bdWaEl-Q6VyxT9G-PVJkpbHZQEEcx/view?usp=sharing`.
-- Parquet de Open-Meteo: `data/weather/` (excluida de git con `.gitignore`). Copia compartida: `https://drive.google.com/file/d/1Qde4yv6pQ_0q-lKonvf8FKOLE9zpr0bd/view?usp=sharing`.
+- Parquet de Open-Meteo: `data/weather/` (excluida de git con `.gitignore`). Copia compartida: `https://drive.google.com/file/d/1Qde4yv6pQ_0q-lKonvf8FKOLE9zpr0bd/view?usp=sharing`. El de 1981 a 2010: `https://drive.google.com/file/d/1WFudYoATupVbHBz6DozpAo2H679TsnFQ/view?usp=drive_link`.
 
 ## Nota sobre la reproducibilidad
 
@@ -122,4 +122,10 @@ Los años anteriores a los datos de consumo, para saber qué tiempo es normal en
 - **Parámetros:** los mismos que el archivo de 2010-2013 (punto, modelo `era5`, variables, unidades y zona UTC), salvo las fechas. El viento está en km/h, como en aquel antes de pasar por `weather.py`.
 - **Sin nulos ni horas repetidas.** Termina antes del primer dato de consumo, así que se puede usar en cualquier pliegue sin ver el futuro.
 - **Descargado el:** 2026-12-17, con `python -m scripts.01_download_climatology`, que tarda varios minutos. El script no sobrescribe el archivo si ya existe.
-- **Copia compartida:** pendiente de subir a Drive.
+- **Copia compartida:** `https://drive.google.com/file/d/1WFudYoATupVbHBz6DozpAo2H679TsnFQ/view?usp=drive_link`.
+
+### Cómo reproducirlo (clima normal)
+
+1. Descargar `era5_sydney_1981_2010.parquet` del enlace de arriba y colocarlo en `data/weather/`, sin cambiarle el nombre.
+2. Verificar la SHA-256 con `Get-FileHash` o `sha256sum`.
+3. O volver a ejecutar `python -m scripts.01_download_climatology`. Descargará datos nuevos de Open-Meteo, que **pueden diferir ligeramente** de la versión congelada. El archivo congelado es la fuente de verdad.

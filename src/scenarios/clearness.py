@@ -42,7 +42,7 @@ def decompose(ghi, config=DEFAULT_CONFIG, model=DEFAULT_DECOMPOSITION):
     """DNI y DHI (W/m²) a partir de la radiación global horaria."""
     position = solar_position(ghi.index, config)
     zenith = position["zenith"]
-    day = (ghi.index + pd.Timedelta(minutes=config.solar_position_shift_minutes)).dayofyear
+    day = (ghi.index + pd.Timedelta(minutes=config.solar_position_shift_minutes)).day_of_year
     day = np.asarray(day)
     cos_zenith = np.cos(np.radians(zenith)).clip(lower=0)
     if model == "erbs":

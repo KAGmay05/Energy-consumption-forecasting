@@ -88,7 +88,12 @@ def rebuild_ghi(truth_kt, clear_ghi, day_index, target_kt, horizon):
 
     A la forma de cada día (truth_kt, índice de claridad de cada hora) se le suma un desplazamiento,
     que se busca por bisección, para que la energía del día dé el índice de target_kt (filas, días).
+    truth_kt puede ser una fila compartida o una forma por fila.
     """
+    target_kt = np.asarray(target_kt, dtype=float)
+    truth_kt = np.asarray(truth_kt, dtype=float)
+    if truth_kt.ndim == 1:
+        truth_kt = np.broadcast_to(truth_kt, (target_kt.shape[0], len(clear_ghi)))
     member = np.zeros((horizon, len(clear_ghi)))
     inside = day_index >= 1
     member[day_index[inside] - 1, np.flatnonzero(inside)] = 1.0
@@ -99,23 +104,21 @@ def rebuild_ghi(truth_kt, clear_ghi, day_index, target_kt, horizon):
     hi = np.full(target_kt.shape, KT_MAX + 1.0)
     for _ in range(BISECTION_STEPS):
         mid = (lo + hi) / 2
-        kt = np.clip(truth_kt[None, :] + mid[:, day0], 0, KT_MAX)
+        kt = np.clip(truth_kt + mid[:, day0], 0, KT_MAX)
         energy = (kt * clear_ghi[None, :]) @ member.T / clear_day
         too_low = energy < target_kt
         lo = np.where(too_low, mid, lo)
         hi = np.where(too_low, hi, mid)
-    kt = np.clip(truth_kt[None, :] + ((lo + hi) / 2)[:, day0], 0, KT_MAX)
+    kt = np.clip(truth_kt + ((lo + hi) / 2)[:, day0], 0, KT_MAX)
     return kt * clear_ghi[None, :]
 
 
-def stacked_yield(inputs, ghi, temperature):
-    """Rendimiento FV (kWh/kWp) de varios escenarios con un solo paso por specific_yield.
-
-    Las marcas se repiten una vez por escenario y se desplazan 1 ns cada una para que sean únicas:
-    el efecto sobre la posición solar es nulo.
-    """
+def yield_from_weather(times, ghi, temperature, wind):
+    """Rendimiento FV (kWh/kWp) de varias filas de clima con las mismas horas (una fila por escenario)."""
+    ghi, temperature = np.atleast_2d(ghi), np.atleast_2d(temperature)
     n_rows, n_hours = ghi.shape
-    base = inputs.times.tz_convert(None).to_numpy().astype("datetime64[ns]")
+    wind = np.broadcast_to(np.asarray(wind, dtype=float), (n_hours,))
+    base = times.tz_convert(None).to_numpy().astype("datetime64[ns]")
     stamps = np.repeat(base, n_rows) + np.tile(np.arange(n_rows), n_hours).astype("timedelta64[ns]")
     index = pd.DatetimeIndex(stamps).tz_localize("UTC")
     flat = lambda a: a.T.ravel()
@@ -126,9 +129,18 @@ def stacked_yield(inputs, ghi, temperature):
         "shortwave_radiation": ghi_series,
         "direct_normal_irradiance": parts["direct_normal_irradiance"],
         "diffuse_radiation": parts["diffuse_radiation"],
-        "wind_speed_10m_ms": np.repeat(inputs.wind, n_rows),
+        "wind_speed_10m_ms": np.repeat(wind, n_rows),
     }, index=index)
     return specific_yield(weather).to_numpy().reshape(n_hours, n_rows).T
+
+
+def stacked_yield(inputs, ghi, temperature):
+    """Rendimiento FV (kWh/kWp) de varios escenarios con un solo paso por specific_yield.
+
+    Las marcas se repiten una vez por escenario y se desplazan 1 ns cada una para que sean únicas:
+    el efecto sobre la posición solar es nulo.
+    """
+    return yield_from_weather(inputs.times, ghi, temperature, inputs.wind)
 
 
 def generate_origin(model, inputs, n_members, rng):

@@ -2,7 +2,7 @@
 
 Equipo 3 · Noviembre de 2026
 
-Este documento reúne las cifras de todos los modelos de consumo para compararlos en un solo sitio. Las reglas con las que se miden están en [decisiones.md](decisiones.md), y el análisis de cada modelo, en su cuaderno.
+Este documento reúne las cifras de todos los modelos de consumo para compararlos en un solo sitio. Las reglas con las que se miden están en [decisiones.md](decisiones.md), y el análisis de cada modelo, en su cuaderno. Las cifras de los escenarios de clima y rendimiento FV están en [escenarios.md](escenarios.md).
 
 **Las cifras son de validación (2011-2012), salvo las de las secciones 1.7 y 2.1, que son de test (2012-2013).** En test se han ejecutado las referencias, LightGBM y el modelo de semanas y meses, una sola vez ([decisiones.md](decisiones.md), sección 2).
 

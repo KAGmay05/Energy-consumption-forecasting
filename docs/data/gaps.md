@@ -98,17 +98,23 @@ La Historical Forecast API de Open-Meteo empieza en ~2022; para el periodo de Au
 
 **Magnitud:** la evaluación retrospectiva (*backtest*) con «pronóstico perfecto» subestima el error real.
 
+**Tratamiento implementado.** Se generan las dos opciones: ERA5 como verdad y un pronóstico imperfecto calibrado con pronósticos archivados de 2025-2026, con 100 miembros por origen. El error simulado, la cobertura, las rachas de invierno y la variabilidad diaria se comprueban en [escenarios.md](../modelado/escenarios.md), sección 6. La simulación con ERA5 perfecto sigue disponible como referencia.
+
 ## G10 — Escenarios para horizontes de semanas y meses
 
 Los pronósticos no tienen capacidad predictiva útil más allá de ~15 días; para horizontes más largos solo se dispone de la climatología. Los escenarios se generan a partir de la climatología (días análogos en bloques de varios días, o cadenas de Markov de tipos de día según el índice de claridad). La respuesta para estos horizontes es un agregado (horas diarias de suministro esperadas, días esperados con algún corte, probabilidad de al menos un agotamiento), no un pronóstico de horas concretas.
 
 **Magnitud:** estructural — la respuesta cambia de naturaleza, no solo de precisión.
 
+**Tratamiento implementado.** Se compararon la climatología paramétrica, los bloques de días análogos y la cadena de Markov de tipos de cielo; se usa la paramétrica como base. El generador está en `src/scenarios/climatology.py` y las cifras y la API en [escenarios.md](../modelado/escenarios.md), sección 7. La conexión con el Monte Carlo de semanas y meses está pendiente.
+
 ## G11 — Coherencia entre demanda y FV en Monte Carlo
 
 Muestrear la demanda y la FV de forma independiente rompe su correlación: mezcla FV de cielo despejado con demanda de día nublado y distorsiona las probabilidades de déficit. Dos mecanismos: (i) los miembros del ensemble de Open-Meteo para horizontes ≤ 15 días, cada uno con una trayectoria coherente de temperatura, irradiancia, nubosidad y viento que alimenta tanto al modelo de demanda como a pvlib; (ii) bootstrap por bloques de los residuos de la demanda, en bloques de 24 h y no hora a hora, para conservar la autocorrelación. Si los residuos se muestrean hora a hora, se compensan dentro de cada noche y se subestima la dispersión de la autonomía.
 
 **Magnitud:** si no se trata, se subestima la probabilidad de un déficit prolongado. El bootstrap por bloques es el tratamiento mínimo aceptable.
+
+**Tratamiento implementado.** El lector del ensemble de ECMWF (`src/scenarios/ensemble.py`) descarga y adapta 51 miembros de 15 días a un horizonte de 14 días locales, con temperatura y clima listos para el modelo de demanda y pvlib; está documentado en [escenarios.md](../modelado/escenarios.md), sección 8. El emparejamiento de cada miembro con la demanda, el bootstrap por bloques de los residuos y el Monte Carlo completo siguen pendientes.
 
 ## G12 — Un solo punto meteorológico para todos los clientes
 

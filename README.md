@@ -2,12 +2,13 @@
 
 Proyecto de aprendizaje automático para predecir el consumo de portadores energéticos y estimar cuánto dura la autonomía energética a partir de la capacidad fotovoltaica y los datos meteorológicos.
 
-**Estado (diciembre de 2026).** Los datos están preparados y la generación FV con pvlib, validada. La simulación de la batería y la métrica de cadena están hechas. LightGBM pasa el umbral, la media de 7 días, en validación y en test. LightGBM cuantílico y el TFT, los dos calibrados con CQR, están evaluados en validación: LightGBM da intervalos algo mejores y el TFT queda más cerca de la cobertura nominal. El modelo de semanas y meses baja su umbral en 15 de 16 casos, en validación y en test. Lo siguiente es el Monte Carlo (paso 4 del [Plan](Plan.md#5-orden-de-implementación)), que necesita antes los escenarios del clima. Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md) y las de la batería en [simulacion.md](docs/modelado/simulacion.md).
+**Estado (diciembre de 2026).** Los datos están preparados y la generación FV con pvlib, validada. La simulación de la batería y la métrica de cadena están hechas. LightGBM pasa el umbral, la media de 7 días, en validación y en test. LightGBM cuantílico y el TFT, los dos calibrados con CQR, están evaluados en validación: LightGBM da intervalos algo mejores y el TFT queda más cerca de la cobertura nominal. El modelo de semanas y meses baja su umbral en 15 de 16 casos, en validación y en test. Los escenarios de clima y rendimiento FV están implementados y validados, y el lector del ensemble de ECMWF está listo; lo siguiente es el Monte Carlo (paso 4 del [Plan](Plan.md#5-orden-de-implementación)). Las cifras de consumo están en [resultados.md](docs/modelado/resultados.md), las de generación FV en [generacion.md](docs/modelado/generacion.md), las de la batería en [simulacion.md](docs/modelado/simulacion.md) y las de los escenarios en [escenarios.md](docs/modelado/escenarios.md).
 
 - [Mapa del proyecto](#mapa-del-proyecto)
 - [Cómo preparar los datos](#cómo-preparar-los-datos)
 - [Cómo se genera la FV](#cómo-se-genera-la-fv)
 - [Cómo se simula la batería](#cómo-se-simula-la-batería)
+- [Cómo se generan los escenarios de clima](#cómo-se-generan-los-escenarios-de-clima)
 - [Cómo se evalúan los modelos](#cómo-se-evalúan-los-modelos)
 
 ## Mapa del proyecto
@@ -37,6 +38,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Cómo se calcula la generación FV, su contrato y su validación | [docs/modelado/generacion.md](docs/modelado/generacion.md) |
 | Cómo se simula la batería, sus parámetros y la métrica de cadena | [docs/modelado/simulacion.md](docs/modelado/simulacion.md) |
 | Cómo se pronostica la energía de semanas y meses, y el formato de sus cuantiles | [docs/modelado/semanas_meses.md](docs/modelado/semanas_meses.md) |
+| Cómo se generan los escenarios de clima y rendimiento FV para el Monte Carlo | [docs/modelado/escenarios.md](docs/modelado/escenarios.md) |
 
 ### Los cuadernos, en orden de lectura
 
@@ -72,11 +74,11 @@ src/evaluation/      Pliegues, métricas y segmentos
 src/models/          Modelos
 src/generation/      Generación FV con pvlib, calibración y validación
 src/simulation/      Batería, simulación de referencia y métrica de cadena
+src/scenarios/       Modelo de error, escenarios de clima y FV, climatología y ensemble
 tests/               Pruebas del código
-scripts/             Descarga de ERA5 (00_download_weather.py y 01_download_climatology.py), validación,
-                     calibración y sensibilidad de la FV (validate_generation.py,
-                     calibration_experiment.py, sensitivity_generation.py) y elección de la
-                     configuración de semanas y meses (energy_model_search.py)
+scripts/             Descarga de datos (ERA5, pronósticos archivados, climatología y ensemble),
+                     validación, calibración y sensibilidad de la FV y elección de la
+                     configuración de semanas y meses
 data/                Datos y resultados. No se suben a git
 ```
 
@@ -89,6 +91,7 @@ data/                Datos y resultados. No se suben a git
 | Una decisión que afecta a varios modelos | [decisiones.md](docs/modelado/decisiones.md). Si solo afecta a uno, en su cuaderno |
 | La generación FV | `src/generation/`, `notebooks/generation/generacion_<nombre>.ipynb` y `docs/modelado/generacion.md` |
 | La batería y Monte Carlo | `src/simulation/`, `notebooks/simulation/simulacion_<nombre>.ipynb` y `docs/modelado/simulacion.md` |
+| Los escenarios de clima y rendimiento FV | `src/scenarios/`, `scripts/` y `docs/modelado/escenarios.md` |
 | Un archivo de datos | [MANIFEST.md](docs/data/MANIFEST.md) |
 | Una carencia de los datos | [gaps.md](docs/data/gaps.md), con el número siguiente (G18, G19...) |
 
@@ -125,6 +128,8 @@ https://drive.google.com/file/d/1Qde4yv6pQ_0q-lKonvf8FKOLE9zpr0bd/view?usp=shari
 y extraer el parquet en `data/weather/era5_sydney_2010_2013.parquet`. Este archivo es una versión congelada: no conviene volver a generarlo con `scripts/00_download_weather.py`, porque Open-Meteo puede devolver valores algo distintos y la huella dejaría de coincidir.
 
 **Clima normal de 1981 a 2010.** Solo hace falta para el modelo de semanas y meses. Va en `data/weather/era5_sydney_1981_2010.parquet` y se descarga con `python -m scripts.01_download_climatology`, que tarda varios minutos (ficha y huella en [MANIFEST.md](docs/data/MANIFEST.md)).
+
+**Datos para los escenarios de clima.** Los escenarios de 14 días y la climatología necesitan además `era5_sydney_1991_2010.parquet`, `era5_sydney_recent.parquet` y los pronósticos archivados; se descargan con `python scripts/02_download_era5_climatology.py` y `python scripts/01_download_forecast_archive.py`. El ensemble de ECMWF se descarga con `python -m scripts.03_download_ensemble`. Detalle en [escenarios.md](docs/modelado/escenarios.md) y fichas en [MANIFEST.md](docs/data/MANIFEST.md).
 
 Los scripts de preprocesamiento comprueban la huella SHA-256 de cada archivo con la registrada en [MANIFEST.md](docs/data/MANIFEST.md) y se detienen si no coincide.
 
@@ -192,6 +197,25 @@ chain_metrics(result)  # error y sesgo en horas por día de horizonte
 ```
 
 Los parámetros, los resultados y las limitaciones están en [simulacion.md](docs/modelado/simulacion.md).
+
+## Cómo se generan los escenarios de clima
+
+Los escenarios de clima y rendimiento FV se generan después de tener ERA5 y la matriz FV:
+
+```
+python scripts/01_download_forecast_archive.py
+python scripts/02_download_era5_climatology.py
+python -m src.scenarios.error_model
+python -m src.scenarios.generator
+python -m src.scenarios.checks
+python -m src.scenarios.chain_effect
+python -m src.scenarios.climatology
+python -m scripts.03_download_ensemble
+```
+
+`error_model.py` ajusta la climatología y el modelo de error y guarda `data/processed/scenario_params.json`. `generator.py` crea `data/results/scenarios/pv_scenarios_<pliegue>.npz` (pronóstico y miembros para 14 días). `checks.py` y `chain_effect.py` validan los escenarios, y `climatology.py` compara los métodos de semanas y meses. `03_download_ensemble` guarda una previsión viva de 51 miembros del ensemble de ECMWF en `data/weather/ensemble/`. Las salidas de datos y resultados no se suben a git.
+
+El método, el formato de los archivos, las cifras de validación y las limitaciones están en [escenarios.md](docs/modelado/escenarios.md). El Monte Carlo que usará estos escenarios está pendiente.
 
 ## Cómo se evalúan los modelos
 

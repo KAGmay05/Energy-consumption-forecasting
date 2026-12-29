@@ -31,7 +31,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | LightGBM cuantílico | Hecha, con y sin CQR | Pendiente | [modelo_lightgbm_cuantiles.ipynb](../../notebooks/models/modelo_lightgbm_cuantiles.ipynb) |
 | LSTM | Pendiente | Pendiente | |
 | TFT | Hecha, con y sin CQR (sección 1.6) | Pendiente | Sin cuaderno. La comparación con LightGBM está en [resultados_tft_vs_lightgbm.md](resultados_tft_vs_lightgbm.md) |
-| Chronos-2 | Pendiente | Pendiente | |
+| Chronos-2 | Pendiente. El código está hecho ([chronos2.md](chronos2.md)) | Pendiente | [modelo_chronos2.ipynb](../../notebooks/models/modelo_chronos2.ipynb) |
 | Modelo de semanas y meses | Hecha (sección 2) | Hecho (sección 2.1) | [modelo_semanas_meses.ipynb](../../notebooks/models/modelo_semanas_meses.ipynb) |
 
 ## Cómo leer las cifras

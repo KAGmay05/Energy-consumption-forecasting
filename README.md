@@ -32,6 +32,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Qué error tiene cada modelo y cuál hay que superar | [docs/modelado/resultados.md](docs/modelado/resultados.md) |
 | Cómo se construyó LightGBM y qué se probó | [docs/modelado/lightgbm.md](docs/modelado/lightgbm.md) |
 | Cómo se entrena el TFT y cómo se comparan los cuantiles de varios modelos | [docs/modelado/tft.md](docs/modelado/tft.md) |
+| Cómo se usa Chronos-2 sin entrenar y con qué covariables | [docs/modelado/chronos2.md](docs/modelado/chronos2.md) |
 | Cómo quedan los cuantiles del TFT frente a los de LightGBM, por día y por segmento | [docs/modelado/resultados_tft_vs_lightgbm.md](docs/modelado/resultados_tft_vs_lightgbm.md) |
 | Qué formato tienen los residuos de LightGBM y cómo se usan en el Monte Carlo | [docs/modelado/formato_residuos.md](docs/modelado/formato_residuos.md) |
 | Cómo se calcula la generación FV, su contrato y su validación | [docs/modelado/generacion.md](docs/modelado/generacion.md) |
@@ -50,6 +51,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Modelado | [modelo_lightgbm.ipynb](notebooks/models/modelo_lightgbm.ipynb) | LightGBM frente al umbral: error por paso y por día, sesgo, segmentos e importancia de las variables con SHAP |
 | Modelado | [modelo_lightgbm_cuantiles.ipynb](notebooks/models/modelo_lightgbm_cuantiles.ipynb) | LightGBM cuantílico, con y sin CQR, frente al umbral de cuantiles, y comprobación de los residuos para el Monte Carlo |
 | Modelado | [resultados_test.ipynb](notebooks/models/resultados_test.ipynb) | Resultados en test (2012-2013): LightGBM frente al umbral y la ola de calor de enero de 2013 |
+| Modelado | [modelo_chronos2.ipynb](notebooks/models/modelo_chronos2.ipynb) | Chronos-2 sin entrenar: piloto de covariables e historia, comparación con el umbral, media frente a mediana y calibración. Se ejecuta en Google Colab |
 | Modelado | [modelo_semanas_meses.ipynb](notebooks/models/modelo_semanas_meses.ipynb) | Energía de bloques de 7 y 28 días frente a su umbral: error por antelación y por época, variantes probadas e intervalos |
 | Generación | [generacion_pvlib.ipynb](notebooks/generation/generacion_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
 | Simulación | [simulacion_parametros.ipynb](notebooks/simulation/simulacion_parametros.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
@@ -217,6 +219,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
 | `src/models/lightgbm_quantiles.py` | LightGBM cuantílico calibrado con CQR, y residuos para el Monte Carlo |
 | `src/models/tft_model.py` | TFT cuantílico a 14 días ([tft.md](docs/modelado/tft.md)) |
+| `src/models/chronos2_model.py` | Chronos-2 sin entrenar, con calendario y temperatura ([chronos2.md](docs/modelado/chronos2.md)) |
 
 Las referencias se evalúan en el pliegue de validación con:
 
@@ -259,6 +262,15 @@ python -m src.models.tft_model
 
 El primer comando solo comprueba los datos y prepara las ventanas, sin entrenar. El resto de las opciones, y cómo comparar sus cuantiles con los de LightGBM, están en [tft.md](docs/modelado/tft.md).
 
+Chronos-2 no se entrena, pero necesita una GPU para ir a buen ritmo. Lo más cómodo es ejecutarlo en Google Colab con [su cuaderno](notebooks/models/modelo_chronos2.ipynb). A mano:
+
+```
+python -m src.models.chronos2_model --piloto
+python -m src.models.chronos2_model
+```
+
+El primer comando compara las variantes en una parte de validación, y el segundo pronostica el año entero y evalúa. Las opciones y los archivos que guarda están en [chronos2.md](docs/modelado/chronos2.md).
+
 Cualquier otro modelo se evalúa entregando sus pronósticos como una matriz `y_pred` de forma (hogares, orígenes, 337), alineada con el `ForecastGrid` del pliegue:
 
 ```python
@@ -271,7 +283,7 @@ tables = evaluate_forecast(context, y_pred)
 
 `tables` es un diccionario de tablas: por paso, por día de horizonte, por hora, día y noche, energía diaria y por segmento.
 
-Los tests no necesitan los datos. La prueba de entrenamiento del TFT se omite si no están instaladas sus bibliotecas. Se ejecutan desde la raíz del proyecto:
+Los tests no necesitan los datos. La prueba de entrenamiento del TFT y la de la librería de Chronos-2 se omiten si no están instaladas sus bibliotecas. Se ejecutan desde la raíz del proyecto:
 
 ```
 python -m pytest

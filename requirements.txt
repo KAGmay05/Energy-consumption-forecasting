@@ -19,6 +19,9 @@ torch>=2.2
 lightning>=2.2
 pytorch-forecasting>=1.1
 
+# Chronos-2 (src/models/chronos2_model.py)
+chronos-forecasting>=3.0
+
 # Photovoltaic generation
 pvlib>=0.11
 

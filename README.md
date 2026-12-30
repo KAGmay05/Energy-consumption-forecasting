@@ -33,6 +33,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Cómo se construyó LightGBM y qué se probó | [docs/modelado/lightgbm.md](docs/modelado/lightgbm.md) |
 | Cómo se entrena el TFT y cómo se comparan los cuantiles de varios modelos | [docs/modelado/tft.md](docs/modelado/tft.md) |
 | Cómo quedan los cuantiles del TFT frente a los de LightGBM, por día y por segmento | [docs/modelado/resultados_tft_vs_lightgbm.md](docs/modelado/resultados_tft_vs_lightgbm.md) |
+| Cómo es el LSTM, por qué se hizo así y cómo se ejecuta | [docs/modelado/lstm.md](docs/modelado/lstm.md) |
 | Qué formato tienen los residuos de LightGBM y cómo se usan en el Monte Carlo | [docs/modelado/formato_residuos.md](docs/modelado/formato_residuos.md) |
 | Cómo se calcula la generación FV, su contrato y su validación | [docs/modelado/generacion.md](docs/modelado/generacion.md) |
 | Cómo se simula la batería, sus parámetros y la métrica de cadena | [docs/modelado/simulacion.md](docs/modelado/simulacion.md) |
@@ -51,6 +52,7 @@ Proyecto de aprendizaje automático para predecir el consumo de portadores energ
 | Modelado | [modelo_lightgbm_cuantiles.ipynb](notebooks/models/modelo_lightgbm_cuantiles.ipynb) | LightGBM cuantílico, con y sin CQR, frente al umbral de cuantiles, y comprobación de los residuos para el Monte Carlo |
 | Modelado | [resultados_test.ipynb](notebooks/models/resultados_test.ipynb) | Resultados en test (2012-2013): LightGBM frente al umbral y la ola de calor de enero de 2013 |
 | Modelado | [modelo_semanas_meses.ipynb](notebooks/models/modelo_semanas_meses.ipynb) | Energía de bloques de 7 y 28 días frente a su umbral: error por antelación y por época, variantes probadas e intervalos |
+| Modelado | [modelo_lstm.ipynb](notebooks/models/modelo_lstm.ipynb) | LSTM frente al umbral: entrenamiento (preparado para Google Colab), error por día, sesgo y segmentos |
 | Generación | [generacion_pvlib.ipynb](notebooks/generation/generacion_pvlib.ipynb) | Generación FV con pvlib: validación contra la generación medida, averías de GG y calibración por hogar |
 | Simulación | [simulacion_parametros.ipynb](notebooks/simulation/simulacion_parametros.ipynb) | Parámetros de la batería y dimensionado de los paneles para la simulación |
 | Simulación | [simulacion_ejemplo_casas.ipynb](notebooks/simulation/simulacion_ejemplo_casas.ipynb) | Recorrido de la simulación con tres casas y cinco días de invierno: tamaños, batería hora a hora y resumen diario |
@@ -215,6 +217,7 @@ Las reglas de evaluación están en [decisiones.md](docs/modelado/decisiones.md)
 | `src/models/energy_baselines.py` | Referencias para semanas y meses: energía de bloques de 7 y 28 días |
 | `src/models/energy_model.py` | Modelo de energía para semanas y meses, con cuantiles ([semanas_meses.md](docs/modelado/semanas_meses.md)) |
 | `src/models/lightgbm_model.py` | LightGBM global para el consumo horario a 14 días |
+| `src/models/lstm_model.py` | LSTM codificador-decodificador a 14 días ([lstm.md](docs/modelado/lstm.md)) |
 | `src/models/lightgbm_quantiles.py` | LightGBM cuantílico calibrado con CQR, y residuos para el Monte Carlo |
 | `src/models/tft_model.py` | TFT cuantílico a 14 días ([tft.md](docs/modelado/tft.md)) |
 
@@ -249,6 +252,14 @@ python -m src.models.energy_model
 ```
 
 Guarda en `data/results/` las tablas (`energia_validacion_*.parquet`) y los cuantiles de cada bloque (`bloques_semana_validacion.npz` y `bloques_mes_validacion.npz`, explicados en [semanas_meses.md](docs/modelado/semanas_meses.md)).
+
+El LSTM usa PyTorch, y conviene una GPU. El cuaderno [modelo_lstm.ipynb](notebooks/models/modelo_lstm.ipynb) lo ejecuta entero en Google Colab, o con los datos ya preparados:
+
+```
+python -m src.models.lstm_model
+```
+
+Si se corta, el mismo comando sigue por la última época guardada. Las opciones están en [lstm.md](docs/modelado/lstm.md).
 
 El TFT se entrena con PyTorch, y conviene usar una GPU:
 

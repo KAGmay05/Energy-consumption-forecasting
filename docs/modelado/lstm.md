@@ -50,13 +50,15 @@ La configuración es la de `Config`: 64 unidades en cada LSTM, vector del hogar 
 
 ## 4. Cómo se ejecuta
 
-En Google Colab, con GPU, abrir [modelo_lstm.ipynb](../../notebooks/models/modelo_lstm.ipynb) y ejecutar todas las celdas: descarga los datos, entrena y evalúa. En un ordenador con los datos preparados:
+En un ordenador con los datos preparados, sin necesidad de GPU:
 
 ```
 python -m pytest tests/test_lstm_model.py
 python -m src.models.lstm_model --dry-run     # comprueba los datos, sin entrenar
 python -m src.models.lstm_model               # entrena y evalúa en validación
 ```
+
+En Google Colab, abrir [modelo_lstm.ipynb](../../notebooks/models/modelo_lstm.ipynb) y ejecutar todas las celdas: descarga los datos, entrena y evalúa.
 
 Los campos de `Config` son opciones (`--hidden-size 128`, `--learning-rate 0.0005`...). Para probar una variante sin pisar los resultados, `--nombre lstm_prueba`. El test se ejecuta una sola vez, con la configuración ya fijada: `--fold test --confirmo-test`.
 
@@ -78,4 +80,13 @@ Guarda en `data/results/` (o en la carpeta de `--salida`):
 
 ## 6. Resultados
 
-Pendientes. Las cifras se añaden en [resultados.md](resultados.md) con la salida de la sección 5 del cuaderno.
+En validación pasa el umbral los 14 días: MASE de 0,798 el día 1 a 0,868 el día 14 (media de 7 días: 0,814 y 0,902), error de la energía diaria del 16,8 al 20,5 % y sesgo mediano entre +0,3 % y +0,9 %. No supera a LightGBM. Las tablas están en [resultados.md](resultados.md) (sección 1.8) y el análisis, en [modelo_lstm.ipynb](../../notebooks/models/modelo_lstm.ipynb). El test está pendiente.
+
+**Cómo se obtuvieron.** Con `python -m src.models.lstm_model` en CPU (4 núcleos), sin GPU ni Colab. Tardó unos 31 minutos: 12 épocas de parada temprana, de las que la mejor fue la 10, y 10 de reentrenamiento. El cuaderno está preparado para Colab, pero aún no se ha ejecutado allí.
+
+**Limitaciones**
+
+- De noche es algo peor que la media de 7 días (MASE de 0,799 frente a 0,788). Pierde de 23:00 a 05:00.
+- Con la casa vacía sobrestima más que la media de 7 días.
+- Solo se ha entrenado una configuración con una semilla. No se sabe cuánto cambian las cifras de un entrenamiento a otro.
+- Un hogar nuevo no tiene vector aprendido.

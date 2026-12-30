@@ -28,7 +28,7 @@ Responde a una pregunta distinta de la de LightGBM y el TFT: cuánto se consigue
 
 - **El pronóstico puntual es la media, calculada con los 21 cuantiles** (`mean_from_quantiles`). La librería llama `mean` a la mediana, que subestima el consumo ([decisiones.md](decisiones.md), sección 3).
 - **CQR con los mismos 42 orígenes que los demás modelos,** del 7 de mayo al 17 de junio. Como el modelo no se entrena, esos orígenes le son ajenos y no hace falta reservar datos ni reentrenar. Se entregan los cuantiles con y sin calibrar. La media no se calibra: es la misma en los dos archivos.
-- **La configuración se elige con un piloto en validación:** 45 orígenes, uno de cada 8, y 100 hogares, uno de cada 3. Compara tres variantes (sin covariables, con calendario, y con calendario y temperatura) con 2048 horas, y la completa con 8192. Gana la de menos pinball media. La historia de 8192 horas cuesta unas cuatro veces más y solo se elige si baja la pinball al menos 0,003. El umbral se recalcula sobre esas mismas horas y hogares.
+- **La configuración se elige con un piloto en validación:** 45 orígenes, uno de cada 8, y 100 hogares, uno de cada 3. Compara tres variantes (sin covariables, con calendario, y con calendario y temperatura) con 2048 horas, y la completa con 8192. Gana la de menos pinball media. La historia de 8192 horas cuesta unas cuatro veces más y solo se elige si baja la pinball al menos 0,003. El umbral se recalcula sobre esas mismas horas y hogares. **Elegida: calendario y temperatura con 2048 horas** ([resultados.md](resultados.md), sección 1.6).
 - **Media precisión (`float16`) en GPU,** para ir más rápido. Con ocho series sintéticas, el pronóstico cambió como mucho 0,003 kWh respecto a `float32`, con un consumo medio de 0,45.
 
 ## 4. Cómo se ejecuta
@@ -40,7 +40,7 @@ python -m src.models.chronos2_model --piloto
 python -m src.models.chronos2_model --variante calendario_temperatura --historia 2048
 ```
 
-La primera vez descarga el modelo de Hugging Face, unos 480 MB. Cada origen se guarda al terminar en `data/results/chronos2_tandas/` (o en `--tandas`): si se corta, la misma orden sigue por donde iba. Si a la GPU le falta memoria, bajar `--batch-size`.
+La primera vez descarga el modelo de Hugging Face, unos 480 MB. En una T4 de Colab, cada origen con los 300 hogares tarda unos 8 segundos. Cada origen se guarda al terminar en `data/results/chronos2_tandas/` (o en `--tandas`): si se corta, la misma orden sigue por donde iba. Si a la GPU le falta memoria, bajar `--batch-size`.
 
 El test se ejecuta una sola vez, con la configuración ya fijada, añadiendo `--fold test --confirmo-test`.
 
@@ -55,6 +55,7 @@ El test se ejecuta una sola vez, con la configuración ya fijada, añadiendo `--
 
 ## 5. Limitaciones
 
+- **Sobrestima el consumo.** La media tiene un sesgo de +1,5 % el día 1 y +4,2 % el día 14, así que no pasa el umbral puntual. Se deja como está: corregirlo sería otro modelo, y habría que ajustarlo sin mirar el año evaluado.
 - **El clima es perfecto,** como en los demás modelos horarios (G9).
 - **Da cuantiles por hora, no trayectorias.** No dice si una hora alta viene seguida de otra. Para el Monte Carlo hay que usar los residuos por bloques.
 - **Datos de entrenamiento ajenos.** La lista de datos reales de entrenamiento del artículo incluye series de energía, como contadores de Londres, pero no nombra a Ausgrid.

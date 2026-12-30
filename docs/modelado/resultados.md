@@ -16,6 +16,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **Cuantiles: la referencia cubre menos de lo nominal.** Con los cuantiles de la misma hora en los 28 días anteriores, el intervalo del 80 % cubre el 70,9 % de las horas, y la pinball media va de 0,235 el día 1 a 0,258 el día 14. Un modelo cuantílico aporta si tiene menos pinball los 14 días y su intervalo del 80 % cubre entre el 75 y el 85 % (sección 1.6).
 - **LightGBM cuantílico pasa ese umbral, con y sin CQR.** Pinball media de 0,222 el día 1 a 0,246 el día 14 sin calibrar, y de 0,223 a 0,247 con CQR. El intervalo del 80 % cubre el 77,6 y el 84,5 % (sección 1.6).
 - **TFT cuantílico: intervalos algo peores que los de LightGBM, pero mejor calibrados.** Su pinball con los 14 días juntos es de 0,246, frente a 0,239 de LightGBM con CQR y 0,250 de la referencia. Con CQR, su intervalo del 80 % cubre el 82,2 %. Su media no pasa el umbral puntual los 14 días, porque en MASE solo bate a la media de 7 días en la segunda parte del horizonte (sección 1.6).
+- **LSTM: pasa el umbral los 14 días, sin superar a LightGBM.** MASE de 0,80 el día 1 y 0,87 el día 14, error de la energía diaria del 16,8 al 20,5 % y sesgo mediano entre +0,3 % y +0,9 %. De noche es algo peor que la media de 7 días (0,799 frente a 0,788) (sección 1.8).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
 - **El modelo de semanas y meses baja ese umbral en 15 de 16 casos.** Error del 11,6 al 15,9 % en el mes y del 14,8 al 19,6 % en la semana a partir de 7 días de antelación. No lo baja en la semana que empieza hoy, que cubre LightGBM horario (sección 2).
 - **El modelo de semanas y meses en test: también baja el umbral en 15 de 16 casos.** Error del 11,4 al 15,1 % en el mes y del 14,5 al 18,3 % en la semana a partir de 7 días de antelación. Su intervalo del 80 % cubre el 80,2 % de las semanas y el 79,2 % de los meses. A 273 días sobrestima un 6 %, en parte por promediar dos años anteriores que consumían más (sección 2.1).
@@ -29,7 +30,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | Referencia de cuantiles | Hecha | Hecho (sección 1.7) | |
 | LightGBM | Hecha, primera versión | Hecho (sección 1.7) | [modelo_lightgbm.ipynb](../../notebooks/models/modelo_lightgbm.ipynb) y, en test, [resultados_test.ipynb](../../notebooks/models/resultados_test.ipynb) |
 | LightGBM cuantílico | Hecha, con y sin CQR | Pendiente | [modelo_lightgbm_cuantiles.ipynb](../../notebooks/models/modelo_lightgbm_cuantiles.ipynb) |
-| LSTM | Pendiente | Pendiente | |
+| LSTM | Hecha (sección 1.8) | Pendiente | [modelo_lstm.ipynb](../../notebooks/models/modelo_lstm.ipynb) |
 | TFT | Hecha, con y sin CQR (sección 1.6) | Pendiente | Sin cuaderno. La comparación con LightGBM está en [resultados_tft_vs_lightgbm.md](resultados_tft_vs_lightgbm.md) |
 | Chronos-2 | Pendiente | Pendiente | |
 | Modelo de semanas y meses | Hecha (sección 2) | Hecho (sección 2.1) | [modelo_semanas_meses.ipynb](../../notebooks/models/modelo_semanas_meses.ipynb) |
@@ -55,6 +56,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | Persistencia de 168 h | 0,99 | 0,99 | 0,99 | 1,03 | 24,0 % | 24,1 % | 24,0 % | 26,0 % |
 | Climatología | 0,96 | 0,96 | 0,97 | 0,97 | 26,4 % | 26,4 % | 26,5 % | 26,4 % |
 | LightGBM | 0,78 | 0,80 | 0,83 | 0,86 | 16,8 % | 17,8 % | 19,4 % | 20,5 % |
+| LSTM | 0,80 | 0,82 | 0,84 | 0,87 | 16,8 % | 18,0 % | 19,4 % | 20,5 % |
 
 ### 1.2 Sesgo
 
@@ -68,6 +70,7 @@ Las dos primeras columnas son la mediana de los hogares. Las demás son el sesgo
 | Persistencia de 168 h | 0,0 % | 0,0 % | 0,0 % | 0,0 % | −0,1 % | 0,0 % |
 | Climatología | +5,0 % | +4,9 % | +6,3 % | +6,4 % | +6,7 % | +5,8 % |
 | LightGBM | +0,1 % | 0,0 % | +0,1 % | 0,0 % | −0,3 % | +0,1 % |
+| LSTM | +0,9 % | +0,6 % | +0,3 % | +0,3 % | +0,5 % | +0,1 % |
 
 ### 1.3 El umbral, día a día
 
@@ -104,6 +107,7 @@ Con los 14 días juntos. Los segmentos se definen en [decisiones.md](decisiones.
 | Persistencia de 168 h | 0,97 | 1,07 | 1,10 | 1,00 | 0,86 | 0,89 | 1,31 | 0,95 | 0,90 | 0,95 | 0,89 |
 | Climatología | 0,94 | 1,02 | 1,02 | 0,96 | 0,85 | 0,89 | 1,23 | 0,85 | 0,92 | 0,94 | 1,45 |
 | LightGBM | 0,80 | 0,87 | 0,90 | 0,82 | 0,69 | 0,75 | 1,10 | 0,77 | 0,72 | 0,88 | 0,83 |
+| LSTM | 0,81 | 0,90 | 0,92 | 0,85 | 0,72 | 0,77 | 1,12 | 0,79 | 0,75 | 0,85 | 0,98 |
 
 **Sesgo total (%)**
 
@@ -115,6 +119,7 @@ Con los 14 días juntos. Los segmentos se definen en [decisiones.md](decisiones.
 | Persistencia de 168 h | +0,3 | −0,2 | 0,0 | −6,0 | +0,2 | −2,7 | +0,6 | +1,7 | −2,9 | −16,4 | +76,5 |
 | Climatología | +6,4 | +7,5 | +3,3 | +9,7 | +16,0 | +5,2 | +3,3 | +1,5 | +17,7 | −8,1 | +242,0 |
 | LightGBM | +0,3 | +0,1 | −1,1 | −3,3 | 0,0 | −4,0 | +1,1 | +2,6 | −0,7 | +2,5 | +87,5 |
+| LSTM | +0,5 | +0,5 | −0,5 | −0,2 | +0,6 | −2,5 | +1,2 | +1,8 | +0,3 | −1,6 | +124,7 |
 
 ### 1.5 LightGBM
 
@@ -360,6 +365,27 @@ LightGBM solo pierde en MASE los días de calor y en las casas vacías, que en t
 | 12 | 0,252 | 70,0 % |
 | 13 | 0,255 | 69,8 % |
 | 14 | 0,257 | 69,6 % |
+
+### 1.8 LSTM
+
+Dos LSTM en cadena: una lee los 7 días anteriores al origen y la otra recorre los 14 siguientes y corrige la media de 7 días ([lstm.md](lstm.md), [lstm_model.py](../../src/models/lstm_model.py)). Se ejecuta con `python -m src.models.lstm_model`. El análisis está en [modelo_lstm.ipynb](../../notebooks/models/modelo_lstm.ipynb). Las cifras son de validación y de un entrenamiento en CPU, de unos 30 minutos.
+
+**Frente al umbral, día a día.** Cumple las tres condiciones los 14 días ([decisiones.md](decisiones.md), sección 3).
+
+| Día | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| MASE | 0,798 | 0,817 | 0,826 | 0,832 | 0,837 | 0,841 | 0,844 | 0,851 | 0,857 | 0,859 | 0,862 | 0,864 | 0,866 | 0,868 |
+| MASE de la media de 7 días | 0,814 | 0,824 | 0,836 | 0,844 | 0,855 | 0,863 | 0,872 | 0,876 | 0,881 | 0,884 | 0,888 | 0,893 | 0,897 | 0,902 |
+| Energía diaria | 16,8 % | 18,0 % | 18,5 % | 18,9 % | 19,1 % | 19,1 % | 19,4 % | 19,7 % | 20,0 % | 20,1 % | 20,3 % | 20,3 % | 20,5 % | 20,5 % |
+| Energía diaria de la media de 7 días | 18,4 % | 19,2 % | 19,8 % | 20,2 % | 20,6 % | 21,0 % | 21,2 % | 21,6 % | 21,8 % | 22,1 % | 22,3 % | 22,6 % | 22,7 % | 22,8 % |
+| Sesgo, mediana de los hogares | +0,93 % | +0,48 % | +0,53 % | +0,55 % | +0,50 % | +0,60 % | +0,32 % | +0,50 % | +0,64 % | +0,68 % | +0,64 % | +0,66 % | +0,72 % | +0,61 % |
+| Sesgo total | +0,31 % | +0,20 % | +0,25 % | +0,29 % | +0,30 % | +0,29 % | +0,12 % | +0,26 % | +0,35 % | +0,41 % | +0,45 % | +0,44 % | +0,45 % | +0,33 % |
+
+- **No supera a LightGBM.** Su MASE es entre 0,013 y 0,017 mayor. El error de la energía diaria es casi el mismo: el del LSTM es como mucho 0,4 puntos mayor.
+- **De noche es algo peor que la media de 7 días:** MASE de 0,799 frente a 0,788 de 18:00 a 06:00. Pierde de 23:00 a 05:00 y gana de 07:00 a 22:00. LightGBM sí mejora la noche (0,777).
+- **Corrige casi todo el sesgo de los fines de semana, los festivos y el calor.** El de los días de calor pasa del −14,9 % de la media de 7 días al −1,6 %, con un MASE algo mayor (0,85 frente a 0,82).
+- **Con la casa vacía es peor:** MASE de 0,98 frente a 0,83, y sobrestima un 125 %.
+- **Una sola configuración y una sola semilla.** Es la primera que se entrenó con el año completo. No se ha medido cuánto cambian las cifras de un entrenamiento a otro.
 
 ## 2. Semanas y meses
 

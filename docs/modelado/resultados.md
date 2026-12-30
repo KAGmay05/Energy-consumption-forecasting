@@ -16,6 +16,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 - **Cuantiles: la referencia cubre menos de lo nominal.** Con los cuantiles de la misma hora en los 28 días anteriores, el intervalo del 80 % cubre el 70,9 % de las horas, y la pinball media va de 0,235 el día 1 a 0,258 el día 14. Un modelo cuantílico aporta si tiene menos pinball los 14 días y su intervalo del 80 % cubre entre el 75 y el 85 % (sección 1.6).
 - **LightGBM cuantílico pasa ese umbral, con y sin CQR.** Pinball media de 0,222 el día 1 a 0,246 el día 14 sin calibrar, y de 0,223 a 0,247 con CQR. El intervalo del 80 % cubre el 77,6 y el 84,5 % (sección 1.6).
 - **TFT cuantílico: intervalos algo peores que los de LightGBM, pero mejor calibrados.** Su pinball con los 14 días juntos es de 0,246, frente a 0,239 de LightGBM con CQR y 0,250 de la referencia. Con CQR, su intervalo del 80 % cubre el 82,2 %. Su media no pasa el umbral puntual los 14 días, porque en MASE solo bate a la media de 7 días en la segunda parte del horizonte (sección 1.6).
+- **Chronos-2, sin entrenar: pasa el umbral de cuantiles con CQR, pero no el puntual.** Pinball media de 0,213 el día 1 a 0,246 el día 14, menor que la de LightGBM con CQR (0,223 a 0,247), y el intervalo del 80 % cubre el 82,0 % (el 73,8 % sin calibrar). Su media mejora el MASE (0,75 a 0,87) y la energía diaria (15,5 a 22,2 %) de la media de 7 días los 14 días, pero sobrestima entre un 1,5 y un 4,2 % y solo cumple la tolerancia del sesgo el día 1 (sección 1.6).
 - **Semanas y meses.** El consumo reciente es la mejor referencia hasta 28 días de antelación en la semana y hasta 14 en el mes. Después lo es el año anterior, con un error del 23,1 % y del 17,8 %.
 - **El modelo de semanas y meses baja ese umbral en 15 de 16 casos.** Error del 11,6 al 15,9 % en el mes y del 14,8 al 19,6 % en la semana a partir de 7 días de antelación. No lo baja en la semana que empieza hoy, que cubre LightGBM horario (sección 2).
 - **El modelo de semanas y meses en test: también baja el umbral en 15 de 16 casos.** Error del 11,4 al 15,1 % en el mes y del 14,5 al 18,3 % en la semana a partir de 7 días de antelación. Su intervalo del 80 % cubre el 80,2 % de las semanas y el 79,2 % de los meses. A 273 días sobrestima un 6 %, en parte por promediar dos años anteriores que consumían más (sección 2.1).
@@ -31,7 +32,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | LightGBM cuantílico | Hecha, con y sin CQR | Pendiente | [modelo_lightgbm_cuantiles.ipynb](../../notebooks/models/modelo_lightgbm_cuantiles.ipynb) |
 | LSTM | Pendiente | Pendiente | |
 | TFT | Hecha, con y sin CQR (sección 1.6) | Pendiente | Sin cuaderno. La comparación con LightGBM está en [resultados_tft_vs_lightgbm.md](resultados_tft_vs_lightgbm.md) |
-| Chronos-2 | Pendiente | Pendiente | |
+| Chronos-2 | Hecha, con y sin CQR (sección 1.6) | Pendiente | [modelo_chronos2.ipynb](../../notebooks/models/modelo_chronos2.ipynb) |
 | Modelo de semanas y meses | Hecha (sección 2) | Hecho (sección 2.1) | [modelo_semanas_meses.ipynb](../../notebooks/models/modelo_semanas_meses.ipynb) |
 
 ## Cómo leer las cifras
@@ -55,6 +56,7 @@ Este documento reúne las cifras de todos los modelos de consumo para compararlo
 | Persistencia de 168 h | 0,99 | 0,99 | 0,99 | 1,03 | 24,0 % | 24,1 % | 24,0 % | 26,0 % |
 | Climatología | 0,96 | 0,96 | 0,97 | 0,97 | 26,4 % | 26,4 % | 26,5 % | 26,4 % |
 | LightGBM | 0,78 | 0,80 | 0,83 | 0,86 | 16,8 % | 17,8 % | 19,4 % | 20,5 % |
+| Chronos-2 | 0,75 | 0,78 | 0,82 | 0,87 | 15,5 % | 17,5 % | 20,3 % | 22,2 % |
 
 ### 1.2 Sesgo
 
@@ -68,6 +70,7 @@ Las dos primeras columnas son la mediana de los hogares. Las demás son el sesgo
 | Persistencia de 168 h | 0,0 % | 0,0 % | 0,0 % | 0,0 % | −0,1 % | 0,0 % |
 | Climatología | +5,0 % | +4,9 % | +6,3 % | +6,4 % | +6,7 % | +5,8 % |
 | LightGBM | +0,1 % | 0,0 % | +0,1 % | 0,0 % | −0,3 % | +0,1 % |
+| Chronos-2 | +1,5 % | +4,2 % | +1,7 % | +4,5 % | +4,7 % | +2,5 % |
 
 ### 1.3 El umbral, día a día
 
@@ -104,6 +107,7 @@ Con los 14 días juntos. Los segmentos se definen en [decisiones.md](decisiones.
 | Persistencia de 168 h | 0,97 | 1,07 | 1,10 | 1,00 | 0,86 | 0,89 | 1,31 | 0,95 | 0,90 | 0,95 | 0,89 |
 | Climatología | 0,94 | 1,02 | 1,02 | 0,96 | 0,85 | 0,89 | 1,23 | 0,85 | 0,92 | 0,94 | 1,45 |
 | LightGBM | 0,80 | 0,87 | 0,90 | 0,82 | 0,69 | 0,75 | 1,10 | 0,77 | 0,72 | 0,88 | 0,83 |
+| Chronos-2 | 0,80 | 0,87 | 0,89 | 0,90 | 0,69 | 0,76 | 1,07 | 0,78 | 0,75 | 0,78 | 0,84 |
 
 **Sesgo total (%)**
 
@@ -115,6 +119,7 @@ Con los 14 días juntos. Los segmentos se definen en [decisiones.md](decisiones.
 | Persistencia de 168 h | +0,3 | −0,2 | 0,0 | −6,0 | +0,2 | −2,7 | +0,6 | +1,7 | −2,9 | −16,4 | +76,5 |
 | Climatología | +6,4 | +7,5 | +3,3 | +9,7 | +16,0 | +5,2 | +3,3 | +1,5 | +17,7 | −8,1 | +242,0 |
 | LightGBM | +0,3 | +0,1 | −1,1 | −3,3 | 0,0 | −4,0 | +1,1 | +2,6 | −0,7 | +2,5 | +87,5 |
+| Chronos-2 | +3,8 | +3,4 | +1,3 | +7,9 | +2,6 | +0,1 | +4,2 | +7,0 | +4,6 | −11,5 | +86,7 |
 
 ### 1.5 LightGBM
 
@@ -267,6 +272,70 @@ El Temporal Fusion Transformer con pérdida cuantílica, sin calibrar y calibrad
 - **Pronóstico puntual: la media, no la mediana.** La mediana subestima el consumo entre un 16 y un 17 %. La media tiene un MASE de 0,824 a 0,880, un error de la energía diaria del 17,4 al 20,8 % y un sesgo de −0,4 a −1,1 %. Bate a la media de 7 días en energía diaria los 14 días, pero en MASE solo en la segunda parte del horizonte, así que no pasa el umbral de la sección 1.3 los 14 días. LightGBM (sección 1.5) sigue siendo el mejor pronóstico puntual.
 
 Las tablas están en `data/results/tft_validacion_*.parquet` y `tft_cqr_validacion_*.parquet`, y los cuantiles, en `cuantiles_tft_validacion.npz` y `cuantiles_tft_cqr_validacion.npz`.
+
+#### Chronos-2
+
+Modelo fundacional usado sin entrenar con nuestros datos, con el calendario y la temperatura como covariables y 2048 horas de historia, sin calibrar y calibrado con el mismo CQR que los demás ([chronos2.md](chronos2.md), [chronos2_model.py](../../src/models/chronos2_model.py)). El análisis está en [modelo_chronos2.ipynb](../../notebooks/models/modelo_chronos2.ipynb), ejecutado en Google Colab con una GPU T4.
+
+| Modelo | Intervalo | Cobertura | Cobertura, mediana de los hogares | Anchura | Winkler |
+|---|---|---|---|---|---|
+| Chronos-2 | 90 % | 85,4 % | 85,8 % | 3,21 | 5,02 |
+| Chronos-2 | 80 % | 73,8 % | 74,2 % | 2,26 | 3,88 |
+| Chronos-2 | 50 % | 45,2 % | 45,6 % | 1,06 | 2,52 |
+| Chronos-2 con CQR | 90 % | 91,5 % | 91,5 % | 3,42 | 4,99 |
+| Chronos-2 con CQR | 80 % | 82,0 % | 82,1 % | 2,41 | 3,87 |
+| Chronos-2 con CQR | 50 % | 52,2 % | 52,0 % | 1,13 | 2,52 |
+
+Pinball media y cobertura, día a día:
+
+| Día | Referencia | Chronos-2 | Chronos-2 con CQR | Cobertura del 80 %, Chronos-2 | Cobertura del 80 %, con CQR |
+|---|---|---|---|---|---|
+| 1 | 0,235 | 0,213 | 0,213 | 75,6 % | 81,6 % |
+| 2 | 0,238 | 0,222 | 0,222 | 74,1 % | 82,1 % |
+| 3 | 0,241 | 0,227 | 0,226 | 74,8 % | 82,0 % |
+| 4 | 0,243 | 0,231 | 0,231 | 73,7 % | 82,4 % |
+| 5 | 0,245 | 0,233 | 0,233 | 74,3 % | 82,1 % |
+| 6 | 0,247 | 0,236 | 0,235 | 73,1 % | 82,2 % |
+| 7 | 0,249 | 0,238 | 0,238 | 73,8 % | 81,8 % |
+| 8 | 0,252 | 0,240 | 0,239 | 72,9 % | 82,2 % |
+| 9 | 0,253 | 0,240 | 0,240 | 74,0 % | 81,9 % |
+| 10 | 0,253 | 0,242 | 0,241 | 73,1 % | 82,2 % |
+| 11 | 0,255 | 0,243 | 0,242 | 74,0 % | 81,7 % |
+| 12 | 0,256 | 0,244 | 0,244 | 72,9 % | 82,0 % |
+| 13 | 0,258 | 0,245 | 0,245 | 73,9 % | 81,7 % |
+| 14 | 0,258 | 0,247 | 0,246 | 73,2 % | 82,1 % |
+
+- **Cuantiles: pasa el umbral con CQR.** Tiene menos pinball que la referencia los 14 días, con y sin calibrar. Sin CQR, el intervalo del 80 % cubre el 73,8 %, por debajo de la banda del 75 al 85 %; con CQR cubre el 82,0 %.
+- **Frente a LightGBM, los dos con CQR, tiene menos pinball los 14 días.** La diferencia es de 0,010 el día 1 y de 0,001 a 0,003 desde el día 4. Sus intervalos son algo más estrechos (2,41 frente a 2,49 en el del 80 %), con un Winkler algo menor (3,87 frente a 3,91).
+- **Sin calibrar falla sobre todo por abajo:** el 15,7 % de las horas queda por debajo del cuantil 0,1 y el 10,5 % por encima del 0,9. Con CQR, el 8,5 % y el 9,5 %.
+- **Por segmento,** con CQR, el intervalo del 80 % cubre entre el 80,3 y el 83,5 %, salvo con la casa vacía (77,5 %).
+
+**El pronóstico puntual (la media) no pasa el umbral de la sección 1.3.** Cumple las tres condiciones solo el día 1:
+
+| Día | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| MASE | 0,748 | 0,781 | 0,792 | 0,807 | 0,810 | 0,819 | 0,824 | 0,841 | 0,847 | 0,855 | 0,855 | 0,860 | 0,861 | 0,866 |
+| MASE de la media de 7 días | 0,814 | 0,824 | 0,836 | 0,844 | 0,855 | 0,863 | 0,872 | 0,876 | 0,881 | 0,884 | 0,888 | 0,893 | 0,897 | 0,902 |
+| Energía diaria | 15,5 % | 17,5 % | 18,3 % | 19,2 % | 19,6 % | 20,1 % | 20,3 % | 20,9 % | 21,0 % | 21,3 % | 21,3 % | 21,8 % | 22,0 % | 22,2 % |
+| Energía diaria de la media de 7 días | 18,4 % | 19,2 % | 19,8 % | 20,2 % | 20,6 % | 21,0 % | 21,2 % | 21,6 % | 21,8 % | 22,1 % | 22,3 % | 22,6 % | 22,7 % | 22,8 % |
+| Sesgo, mediana de los hogares | +1,5 % | +2,9 % | +2,7 % | +3,5 % | +3,0 % | +3,5 % | +2,9 % | +3,6 % | +3,4 % | +3,9 % | +3,6 % | +4,0 % | +3,9 % | +4,2 % |
+
+- **Falla solo por el sesgo.** El MASE y el error de la energía diaria mejoran la media de 7 días los 14 días, pero sobrestima más de un 2 % desde el día 2. En el piloto, las cuatro configuraciones llegaron a sobrestimar entre un 5,4 y un 7,2 %, también sin covariables. No se ha corregido.
+- **Frente a LightGBM,** tiene menos MASE hasta el día 7 y menos error de la energía diaria los días 1 y 2. Después es peor. LightGBM sigue siendo el mejor pronóstico puntual, porque pasa las tres condiciones.
+- **Los días de calor** tiene menos MASE que la media de 7 días (0,78 frente a 0,82), pero subestima un 11,5 %. Donde más sobrestima, aparte de las casas vacías, es en los festivos (+7,9 %) y en primavera (+7,0 %).
+- **La mediana no sirve como pronóstico puntual:** tiene menos MASE (0,69 el día 1 y 0,78 el 14), pero subestima entre un 13 y un 15 %.
+
+**Piloto.** Con 45 orígenes y 100 hogares, para elegir la configuración:
+
+| Covariables | Historia | Pinball media | Cobertura del 80 % | Sesgo, mínimo y máximo de los 14 días |
+|---|---|---|---|---|
+| **Calendario y temperatura** | **2048 h** | **0,241** | 74,2 % | +1,1 % y +5,4 % |
+| Calendario y temperatura | 8192 h | 0,243 | 73,6 % | +1,7 % y +5,8 % |
+| Ninguna | 2048 h | 0,243 | 74,4 % | −0,2 % y +6,2 % |
+| Calendario | 2048 h | 0,243 | 75,6 % | −0,1 % y +7,2 % |
+| Referencias (media de 7 días y cuantiles de 28 días) | | 0,253 | 71,0 % | −1,5 % y +1,5 % |
+
+Las tablas están en `data/results/chronos2_validacion_*.parquet` y `chronos2_cqr_validacion_*.parquet`, y los cuantiles, en `cuantiles_chronos2_validacion.npz` y `cuantiles_chronos2_cqr_validacion.npz`.
 
 ### 1.7 Test (2012-2013)
 

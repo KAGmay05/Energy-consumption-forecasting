@@ -139,6 +139,7 @@ class Windows:
     in_horizon: np.ndarray  # (ventanas, MAX_STEPS)
 
     def __len__(self):
+        """Número de ventanas."""
         return len(self.customer)
 
 
@@ -172,8 +173,10 @@ class WindowData:
     """
 
     def __init__(self, panel, fold, weather, config, device):
+        """Copia al dispositivo las series del panel. fold solo se usa para la respuesta al clima de cada hogar."""
         self.device, self.input_clip = device, config.input_clip
         demand = panel["demand_kwh"]
+        # Las horas sin dato o con CL estimado se rellenan con 0, pero no cuentan en la pérdida
         usable = np.isfinite(demand) & ~panel["cl_estimated"]
         sensitivity = climate_sensitivity(panel, fold, weather)
         previous = weather["temp_media_168h"].reindex(panel.timestamps.tz_convert(None)).to_numpy()
@@ -187,10 +190,14 @@ class WindowData:
         self.steps = torch.arange(1, MAX_STEPS + 1, device=device)
 
     def _tensor(self, values):
+        """Pasa un array a un tensor float32 en el dispositivo."""
         return torch.as_tensor(np.asarray(values, dtype="float32"), device=self.device)
 
     def inputs(self, windows, rows):
-        """Entradas del modelo para algunas ventanas. No lee ningún consumo posterior al origen."""
+        """Entradas del modelo para algunas ventanas, como dict con los argumentos de LSTMForecaster.forward.
+
+        No lee ningún consumo posterior al origen: del futuro solo toma el calendario y la temperatura.
+        """
         customer = torch.as_tensor(windows.customer[rows], device=self.device)
         origin = torch.as_tensor(windows.origin[rows], device=self.device)
         scale = self._tensor(windows.scale[rows])
@@ -205,7 +212,9 @@ class WindowData:
         # hora. Ese paso no está en el horizonte y no se usa.
         future = (origin[:, None] + self.steps).clamp(max=self.hours.shape[0] - 1)
         hours = self.hours[future]
+        # Posición, dentro del último día y de la última semana, de la misma hora que el paso h
         same_hour, same_week = (self.steps - 1) % DAY_HOURS, (self.steps - 1) % WEEK_HOURS
+        # La media de 7 días va sin recortar, porque es la base del pronóstico; el tope es solo para las entradas
         anchor = demand.view(-1, 7, DAY_HOURS).mean(dim=1)[:, same_hour]
         daily_mean = hours[..., HOUR_FEATURES.index("temp_media_dia")]
         decoder = torch.cat([hours, torch.stack([
@@ -233,9 +242,13 @@ class WindowData:
 
 
 class LSTMForecaster(nn.Module):
-    """Codificador-decodificador LSTM que corrige la media de 7 días."""
+    """Codificador-decodificador LSTM que corrige la media de 7 días.
+
+    pronóstico = media de 7 días + corrección, las dos divididas por la escala del hogar.
+    """
 
     def __init__(self, n_customers, config):
+        """n_customers es el número de hogares: cada uno tiene su vector aprendido (embedding)."""
         super().__init__()
         self.customer = nn.Embedding(n_customers, config.customer_dim)
         fixed = config.customer_dim + len(STATIC_FEATURES)
@@ -243,21 +256,38 @@ class LSTMForecaster(nn.Module):
         self.decoder = nn.LSTM(len(DECODER_FEATURES) + fixed, config.hidden_size, batch_first=True)
         self.dropout = nn.Dropout(config.dropout)
         self.output = nn.Linear(config.hidden_size, 1)
+        # Con la última capa en cero la corrección empieza en 0: se parte de la media de 7 días
         nn.init.zeros_(self.output.weight)
         nn.init.zeros_(self.output.bias)
 
     def forward(self, encoder, decoder, static, customer, anchor):
+        """Consumo esperado de cada hora del horizonte, dividido por la escala: (ventanas, MAX_STEPS).
+
+        - encoder: la semana anterior al origen, (ventanas, 168, ENCODER_FEATURES).
+        - decoder: lo que se conoce de cada hora futura, (ventanas, MAX_STEPS, DECODER_FEATURES).
+        - static: las variables fijas de la ventana, (ventanas, STATIC_FEATURES).
+        - customer: la posición del hogar en el panel, (ventanas,).
+        - anchor: la media de 7 días de la misma hora, (ventanas, MAX_STEPS).
+        """
         fixed = torch.cat([self.customer(customer), static], dim=-1)[:, None, :]
 
         def with_household(sequence):
+            """Añade los datos fijos del hogar a cada hora de la secuencia."""
             return torch.cat([sequence, fixed.expand(-1, sequence.shape[1], -1)], dim=-1)
 
+        # Del codificador solo se usa el estado final, el resumen de la semana, con el que arranca el decodificador
         _, state = self.encoder(with_household(encoder))
         hidden, _ = self.decoder(with_household(decoder), state)
+        # El decodificador no recibe sus propios pronósticos, así que un error no se arrastra a las horas siguientes
         return anchor + self.output(self.dropout(hidden)).squeeze(-1)
 
 
 def weighted_l2(predicted, real, weight):
+    """Error cuadrático medio ponderado. Las horas con peso 0 no cuentan.
+
+    El error cuadrático se minimiza prediciendo la media y el absoluto, la mediana, que en un consumo
+    asimétrico queda por debajo y daría más horas de batería de las reales (decisiones.md, pregunta 3).
+    """
     return ((predicted - real) ** 2 * weight).sum() / weight.sum()
 
 
@@ -265,10 +295,16 @@ def weighted_l2(predicted, real, weight):
 
 
 def default_device():
+    """La GPU si hay una disponible y, si no, la CPU."""
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 def validation_loss(model, data, windows, config):
+    """weighted_l2 de todas las ventanas juntas, sin entrenar y sin dropout.
+
+    Suma los errores y los pesos de todos los lotes y divide al final: promediar la pérdida de cada lote
+    daría el mismo peso al último, que es más pequeño.
+    """
     model.eval()
     total = count = 0.0
     with torch.no_grad():
@@ -312,6 +348,7 @@ def fit(data, n_customers, windows, config, epochs, validation=None, state_path=
             print(f"{label}: {state_path} es de otra configuración u otros datos; se empieza de cero", flush=True)
 
     def best_epoch():
+        """Número de la época con menos pérdida de validación hasta ahora."""
         return min(history, key=lambda row: row["validacion"])["epoca"]
 
     while len(history) < epochs and not (validation is not None and history
@@ -328,6 +365,7 @@ def fit(data, n_customers, windows, config, epochs, validation=None, state_path=
             loss = weighted_l2(model(**data.inputs(windows, rows)), *data.targets(windows, rows))
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
+            # Limita el gradiente, para que un lote con picos de consumo no desajuste la red de golpe
             nn.utils.clip_grad_norm_(model.parameters(), config.clip_norm)
             optimizer.step()
             losses.append(loss.detach())
@@ -369,6 +407,7 @@ def train(panel, fold, weather, config=None, device=None, state_dir=None):
           f"{len(all_windows):,} en el reentrenamiento. Dispositivo: {device}", flush=True)
 
     def state(phase):
+        """Ruta del estado guardado de una fase, "parada" o "final"."""
         return None if state_dir is None else Path(state_dir) / f"estado_{phase}.pt"
 
     n_customers = len(panel.customers)
@@ -402,6 +441,7 @@ def predict(model, panel, grid, weather, config=None):
 
 
 def save_model(path, model, config, customers):
+    """Guarda los pesos con la configuración y los hogares, lo necesario para reconstruir el modelo."""
     torch.save({"config": dataclasses.asdict(config), "customers": [int(c) for c in customers],
                 "model": model.state_dict()}, path)
 
